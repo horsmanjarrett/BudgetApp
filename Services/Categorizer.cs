@@ -60,11 +60,12 @@ public class Categorizer
     readonly Dictionary<string, List<Vote>> _byKey = [];
     readonly Dictionary<string, List<Vote>> _byPrefix = [];
     readonly Dictionary<string, List<Vote>> _byCompact = [];
-    readonly List<(Regex Pattern, int CategoryId)> _rules;
+    readonly List<(MatchPattern Pattern, int CategoryId)> _rules;
+    readonly List<(MatchPattern Pattern, int CategoryId)> _always;
     readonly List<(int AccountId, Regex Pattern, int CategoryId)> _accountTargets = [];
     readonly Dictionary<int, AccountRole> _roles = [];
 
-    Categorizer(IEnumerable<(string Key, Vote Vote)> votes, IEnumerable<(string Pattern, int CategoryId, bool IsTransfer)> rules, IEnumerable<Account> accounts)
+    Categorizer(IEnumerable<(string Key, Vote Vote)> votes, IEnumerable<(string Pattern, int CategoryId, bool IsTransfer, bool Always)> rules, IEnumerable<Account> accounts)
     {
         foreach (var a in accounts)
         {
@@ -85,9 +86,13 @@ public class Categorizer
             Add(_byCompact, Merchant.Compact(key), vote);
         }
         // Generic transfer wording ("ONLINE BANKING TRANSFER") is a last resort, so "TFSA" or "RBC VISA" in the same description wins.
-        _rules = rules.OrderBy(r => r.IsTransfer).ThenByDescending(r => r.Pattern.Length)
-            .Select(r => (new Regex(@"(^|\s)" + Regex.Escape(r.Pattern.ToUpperInvariant()), RegexOptions.Compiled), r.CategoryId))
-            .ToList();
+        // Longer (more specific) patterns first, so "*tim hortons*" beats "*horton*" and "COSTCO GAS" beats "COSTCO".
+        var list = rules.ToList();
+        _rules = Compile(list.Where(r => !r.Always).OrderBy(r => r.IsTransfer).ThenByDescending(r => r.Pattern.Length));
+        _always = Compile(list.Where(r => r.Always).OrderByDescending(r => r.Pattern.Length));
+
+        static List<(MatchPattern, int)> Compile(IEnumerable<(string Pattern, int CategoryId, bool IsTransfer, bool Always)> rules) =>
+            rules.Select(r => (Pattern: MatchPattern.Parse(r.Pattern), r.CategoryId)).Where(r => r.Pattern is not null).Select(r => (r.Pattern!, r.CategoryId)).ToList();
 
         static void Add(Dictionary<string, List<Vote>> d, string k, Vote v)
         {
@@ -106,12 +111,12 @@ public class Categorizer
             .GroupBy(t => new { t.MerchantKey, Credit = t.Amount > 0, t.CategoryId, t.CategorySource })
             .Select(g => new { g.Key.MerchantKey, g.Key.Credit, g.Key.CategoryId, g.Key.CategorySource, Count = g.Count() })
             .ToListAsync();
-        var rules = await db.CategoryRules.Select(r => new { r.Pattern, r.CategoryId, IsTransfer = r.Category.Kind == CategoryKind.Transfer }).ToListAsync();
+        var rules = await db.CategoryRules.Select(r => new { r.Pattern, r.CategoryId, IsTransfer = r.Category.Kind == CategoryKind.Transfer, r.Always }).ToListAsync();
         var accounts = await db.Accounts.AsNoTracking().ToListAsync();
 
         return new Categorizer(
             groups.Select(g => (g.MerchantKey, new Vote(g.Credit, g.CategoryId!.Value, g.Count * Weight(g.CategorySource)))),
-            rules.Select(r => (r.Pattern, r.CategoryId, r.IsTransfer)),
+            rules.Select(r => (r.Pattern, r.CategoryId, r.IsTransfer, r.Always)),
             accounts);
 
         // Your own choices count far more than earlier automatic guesses.
@@ -135,9 +140,8 @@ public class Categorizer
         if (Tally(related, credit) is { } variant)
             return variant with { Confidence = variant.Confidence * 0.85 };
 
-        var upper = description.ToUpperInvariant();
         foreach (var (pattern, categoryId) in _rules)
-            if (pattern.IsMatch(upper)) return new(categoryId, CategorySource.Rule, 0.6);
+            if (pattern.IsMatch(description, merchantKey)) return new(categoryId, CategorySource.Rule, 0.6);
 
         return new(null, CategorySource.None, 0);
     }
@@ -167,9 +171,17 @@ public class Categorizer
         return null;
     }
 
+    /// <summary>The category of the first "always" rule this transaction matches, if any.</summary>
+    public Suggestion? MatchAlways(string merchantKey, string description)
+    {
+        foreach (var (pattern, categoryId) in _always)
+            if (pattern.IsMatch(description, merchantKey)) return new(categoryId, CategorySource.Rule, 1);
+        return null;
+    }
+
     public void Apply(Transaction t)
     {
-        var s = MatchAccount(t.AccountId, t.Description) ?? Suggest(t.MerchantKey, t.Description, t.Amount);
+        var s = MatchAlways(t.MerchantKey, t.Description) ?? MatchAccount(t.AccountId, t.Description) ?? Suggest(t.MerchantKey, t.Description, t.Amount);
         t.CategoryId = s.CategoryId;
         t.CategorySource = s.Source;
         t.NeedsReview = s.Source == CategorySource.None || (s.Source == CategorySource.History && s.Confidence < ReviewBelow);

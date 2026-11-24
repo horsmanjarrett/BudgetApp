@@ -79,7 +79,7 @@
             <ol class="small mb-3">
                 <li><b>History first:</b> a new transaction gets the category you've most often used for the same merchant (e.g. “WAL MART”). Your confirmed choices count 3× more than automatic guesses.</li>
                 <li>If you've split a merchant across categories (Walmart as Groceries <i>and</i> Kids), it picks the most common one but <b>flags it for review</b> so you can change that one transaction.</li>
-                <li><b>Keyword rules</b> (below) are used only for merchants with no history yet.</li>
+                <li><b>Rules</b> (below) are used for merchants with no history yet, except <b>“always”</b> rules, which come first: every matching transaction gets that category. Make one with <a href="transactions">Categorize by pattern</a> on Transactions, or tick “always” below.</li>
                 <li>Anything still unmatched is left uncategorized and flagged.</li>
             </ol>
             <button class="btn btn-outline-primary btn-sm" @onclick="Recategorize" disabled="@_busy">Re-run auto-categorize on unconfirmed transactions</button>
@@ -87,14 +87,23 @@
         </div></div>
 
         <div class="card"><div class="card-body table-responsive">
-            <h2 class="h5">Keyword rules</h2>
-            <div class="d-flex gap-2 mb-2">
-                <input class="form-control" placeholder="Description contains… e.g. COSTCO GAS" @bind="_pattern" />
+            <h2 class="h5">Rules</h2>
+            <div class="small text-muted mb-2">
+                Plain words match the start of a word (<code>COSTCO GAS</code>). <code>*</code> is any text and <code>?</code> any one letter
+                (<code>*horton*</code>), and <code>/…/</code> is a regular expression.
+            </div>
+            <div class="d-flex flex-wrap gap-2 mb-2">
+                <input class="form-control" style="flex:1 1 12rem" placeholder="e.g. COSTCO GAS or *horton*" @bind="_pattern" />
                 <select class="form-select w-auto" @bind="_ruleCat">
                     @foreach (var c in _cats) { <option value="@c.Id">@c.Name</option> }
                 </select>
+                <div class="form-check align-self-center">
+                    <input type="checkbox" class="form-check-input" id="rule-always" @bind="_always" />
+                    <label class="form-check-label small" for="rule-always" title="Wins over history: every matching transaction gets this category">always</label>
+                </div>
                 <button class="btn btn-primary" @onclick="AddRule">Add</button>
             </div>
+            @if (_ruleProblem is not null) { <div class="text-danger small mb-2">@_ruleProblem</div> }
             <input class="form-control form-control-sm mb-2" placeholder="Filter rules" @bind="_ruleFilter" @bind:event="oninput" />
             <Paged Items="_rules.Where(r => _ruleFilter.Length == 0 || r.Pattern.Contains(_ruleFilter, StringComparison.OrdinalIgnoreCase) || r.Category.Name.Contains(_ruleFilter, StringComparison.OrdinalIgnoreCase))" ResetOn="_ruleFilter" Context="shown">
             <table class="table table-sm align-middle mb-0">
@@ -103,7 +112,7 @@
                 {
                     <tr @key="r.Id">
                         <td><code>@r.Pattern.Trim()</code></td>
-                        <td>→ @r.Category.Name</td>
+                        <td>→ @r.Category.Name @if (r.Always) { <span class="badge text-bg-primary" title="Wins over history">always</span> }</td>
                         <td class="text-end"><button class="btn btn-sm btn-link text-danger" @onclick="() => DeleteRule(r.Id)">Remove</button></td>
                     </tr>
                 }
@@ -221,15 +230,20 @@
         await Load();
     }
 
+    bool _always;
+    string? _ruleProblem;
+
     async Task AddRule()
     {
-        var p = _pattern.Trim().ToUpperInvariant();
-        if (p.Length == 0 || _ruleCat == 0) return;
+        if (_ruleCat == 0) return;
+        if ((_ruleProblem = MatchPattern.Problem(_pattern)) is not null) return;
+        var p = MatchPattern.Normalize(_pattern);
         await using var db = await DbFactory.CreateDbContextAsync();
-        db.CategoryRules.Add(new CategoryRule { Pattern = p, CategoryId = _ruleCat });
+        db.CategoryRules.Add(new CategoryRule { Pattern = p, CategoryId = _ruleCat, Always = _always });
         await db.SaveChangesAsync();
         _pattern = "";
-        _message = $"Rule added. Use “Re-run auto-categorize” to apply it to existing transactions.";
+        _always = false;
+        _message = "Rule added. It applies to future imports; “Re-run auto-categorize” applies it to transactions you haven’t confirmed, and Categorize by pattern on Transactions changes all of them.";
         await Load();
     }
 

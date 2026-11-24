@@ -7,6 +7,18 @@ namespace BudgetApp.Services;
 public record CategoryChange(string MerchantKey, string? CategoryName, int OthersChanged, IReadOnlyList<PreviousCategory> Before);
 public record PreviousCategory(int Id, int? CategoryId, CategorySource Source, bool NeedsReview);
 
+/// <summary>A transaction a pattern matches, for the preview before applying it.</summary>
+public record PatternMatch(int Id, DateOnly Date, string Description, string MerchantKey, decimal Amount, int? CategoryId, bool IsSplit);
+
+/// <summary>
+/// What applying a pattern did, with what to put back for Undo: the transactions' categories, and the rule it saved
+/// (RuleBefore is the rule's category and "always" before, or null if the rule is new).
+/// </summary>
+public record PatternResult(int Changed, int? RuleId, (int CategoryId, bool Always)? RuleBefore, IReadOnlyList<PreviousCategory> Before)
+{
+    public bool RuleSaved => RuleId is not null;
+}
+
 public class SplitLine
 {
     public int? CategoryId { get; set; }
@@ -79,6 +91,60 @@ public class TransactionService(IDbContextFactory<BudgetDb> factory)
         }
         await db.SaveChangesAsync();
         return changed;
+    }
+
+    /// <summary>Every transaction whose description or merchant matches the pattern (e.g. "*horton*"), newest first.</summary>
+    public async Task<List<PatternMatch>> FindAsync(string pattern)
+    {
+        if (MatchPattern.Parse(pattern) is not { } p) return [];
+        await using var db = await factory.CreateDbContextAsync();
+        // Patterns can be regular expressions, which the database can't run: check them here.
+        var all = await db.Transactions.Where(t => !t.AddedFromTransfer)
+            .Select(t => new PatternMatch(t.Id, t.Date, t.Description, t.MerchantKey, t.Amount, t.CategoryId, t.Splits.Any())).ToListAsync();
+        return all.Where(t => p.IsMatch(t.Description, t.MerchantKey)).OrderByDescending(t => t.Date).ThenByDescending(t => t.Id).ToList();
+    }
+
+    /// <summary>
+    /// Puts every transaction matching the pattern in the category (as if you'd set each one; split ones keep their parts).
+    /// With <paramref name="saveRule"/>, also keeps the pattern as an "always" rule so future imports follow it.
+    /// </summary>
+    public async Task<PatternResult> ApplyPatternAsync(string pattern, int categoryId, bool saveRule)
+    {
+        if (MatchPattern.Problem(pattern) is { } problem) throw new ArgumentException(problem, nameof(pattern));
+        var ids = (await FindAsync(pattern)).Where(m => !m.IsSplit).Select(m => m.Id).ToList();
+        await using var db = await factory.CreateDbContextAsync();
+        var before = await db.Transactions.Where(t => ids.Contains(t.Id))
+            .Select(t => new PreviousCategory(t.Id, t.CategoryId, t.CategorySource, t.NeedsReview)).ToListAsync();
+        await db.Transactions.Where(t => ids.Contains(t.Id)).ExecuteUpdateAsync(s => s
+            .SetProperty(x => x.CategoryId, categoryId)
+            .SetProperty(x => x.CategorySource, CategorySource.Manual)
+            .SetProperty(x => x.NeedsReview, false));
+
+        int? ruleId = null;
+        (int, bool)? ruleBefore = null;
+        if (saveRule)
+        {
+            var stored = MatchPattern.Normalize(pattern);
+            var rule = await db.CategoryRules.FirstOrDefaultAsync(r => r.Pattern == stored);
+            if (rule is null) db.CategoryRules.Add(rule = new CategoryRule { Pattern = stored });
+            else ruleBefore = (rule.CategoryId, rule.Always);
+            (rule.CategoryId, rule.Always) = (categoryId, true);
+            await db.SaveChangesAsync();
+            ruleId = rule.Id;
+        }
+        return new PatternResult(before.Count(b => b.CategoryId != categoryId || b.Source != CategorySource.Manual), ruleId, ruleBefore, before);
+    }
+
+    /// <summary>Puts back the categories a pattern changed, and removes (or restores) the rule it saved.</summary>
+    public async Task UndoPatternAsync(PatternResult result)
+    {
+        await UndoAsync(result.Before);
+        if (result.RuleId is not { } id) return;
+        await using var db = await factory.CreateDbContextAsync();
+        if (result.RuleBefore is { } was)
+            await db.CategoryRules.Where(r => r.Id == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.CategoryId, was.CategoryId).SetProperty(r => r.Always, was.Always));
+        else
+            await db.CategoryRules.Where(r => r.Id == id).ExecuteDeleteAsync();
     }
 
     /// <summary>

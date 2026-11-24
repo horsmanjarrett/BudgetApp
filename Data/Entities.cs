@@ -51,11 +51,16 @@ public class Category
     [MaxLength(9)] public string? Color { get; set; }
 }
 
-/// <summary>Keyword fallback used when a merchant has no history yet.</summary>
+/// <summary>
+/// Puts transactions whose description or merchant matches a pattern (see MatchPattern, e.g. "*horton*") in a category.
+/// Normally a fallback for merchants with no history yet; an "always" rule wins over history.
+/// </summary>
 public class CategoryRule
 {
     public int Id { get; set; }
     [MaxLength(100)] public string Pattern { get; set; } = "";
+    /// <summary>Used before history (and before transfer matching), so every matching transaction gets this category.</summary>
+    public bool Always { get; set; }
     public int CategoryId { get; set; }
     public Category Category { get; set; } = null!;
 }

@@ -1,0 +1,112 @@
+@* Categorize every transaction matching a pattern at once, e.g. *horton* → Dining, instead of one merchant name at a time. *@
+@inject TransactionService Tx
+
+<div class="card mb-3"><div class="card-body">
+    <h2 class="h6 mb-2">Categorize by pattern</h2>
+    <div class="d-flex flex-wrap gap-2 align-items-start">
+        <div class="flex-grow-1" style="min-width:14rem">
+            <input class="form-control" placeholder="e.g. *horton*" aria-label="Pattern" @bind="_pattern" @bind:event="oninput" @bind:after="Preview" />
+            <div class="form-text">
+                <code>*</code> is any text and <code>?</code> any one letter: <code>*horton*</code> finds every Tim Hortons, wherever it is.
+                Use <code>/…/</code> for a regular expression, e.g. <code>/tim ?hortons?/</code>.
+            </div>
+        </div>
+        <select class="form-select w-auto" aria-label="Category" @bind="_categoryId">
+            <option value="0">Choose a category…</option>
+            @foreach (var c in Categories) { <option value="@c.Id">@c.Name</option> }
+        </select>
+        <button class="btn btn-primary" disabled="@(_busy || _categoryId == 0 || Applicable == 0)" @onclick="Apply">
+            Put @Applicable transaction@(Applicable == 1 ? "" : "s") in @(Categories.FirstOrDefault(c => c.Id == _categoryId)?.Name ?? "…")
+        </button>
+    </div>
+    <div class="form-check mt-1">
+        <input type="checkbox" class="form-check-input" id="pattern-rule" @bind="_saveRule" />
+        <label class="form-check-label small" for="pattern-rule">Also for future imports (saved as an “always” rule on <a href="categories">Categories</a>)</label>
+    </div>
+
+    @if (_problem is not null && _pattern.Trim().Length > 0)
+    {
+        <div class="text-danger small mt-2">@_problem</div>
+    }
+    else if (_matches is not null)
+    {
+        <div class="small text-muted mt-2">
+            @_matches.Count match@(_matches.Count == 1 ? "" : "es"), @_matches.Select(m => m.MerchantKey).Distinct().Count() merchant name(s)
+            @if (_matches.Any(m => m.IsSplit)) { <span>· @_matches.Count(m => m.IsSplit) split one(s) keep their parts</span> }
+        </div>
+        @if (_matches.Count > 0)
+        {
+            <div class="table-responsive mt-1" style="max-height:16rem;overflow-y:auto">
+            <table class="table table-sm small mb-0">
+                <tbody>
+                @foreach (var m in _matches.Take(50))
+                {
+                    <tr @key="m.Id">
+                        <td class="text-nowrap">@m.Date.ToString("yyyy-MM-dd")</td>
+                        <td>@m.Description</td>
+                        <td class="text-end num text-nowrap">@Fmt.Money(m.Amount)</td>
+                        <td class="text-nowrap text-muted">@(m.IsSplit ? "Split" : Categories.FirstOrDefault(c => c.Id == m.CategoryId)?.Name ?? "Uncategorized")</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+            </div>
+            @if (_matches.Count > 50) { <div class="small text-muted">…and @(_matches.Count - 50) more.</div> }
+        }
+    }
+
+    @if (_done is { } done)
+    {
+        <div class="alert alert-success d-flex flex-wrap gap-2 align-items-center py-2 mt-2 mb-0">
+            <span>@_doneText</span>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="Undo">Undo</button>
+        </div>
+    }
+</div></div>
+
+@code {
+    [Parameter, EditorRequired] public List<Category> Categories { get; set; } = [];
+    /// <summary>Called after categories were changed (or changed back), so the page can reload.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    string _pattern = "";
+    int _categoryId;
+    bool _saveRule = true, _busy;
+    string? _problem, _doneText;
+    List<PatternMatch>? _matches;
+    PatternResult? _done;
+
+    int Applicable => _matches?.Count(m => !m.IsSplit) ?? 0;
+
+    async Task Preview()
+    {
+        _problem = MatchPattern.Problem(_pattern);
+        _matches = _problem is null ? await Tx.FindAsync(_pattern) : null;
+    }
+
+    async Task Apply()
+    {
+        _busy = true;
+        try
+        {
+            var name = Categories.First(c => c.Id == _categoryId).Name;
+            _done = await Tx.ApplyPatternAsync(_pattern, _categoryId, _saveRule);
+            _doneText = $"Put {_done.Before.Count} transaction(s) matching {_pattern.Trim()} in {name}"
+                        + (_done.RuleSaved ? "; future imports will do the same." : ".");
+            await Preview();
+            await OnChanged.InvokeAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    /// <summary>Puts the categories back, and takes back the rule it saved.</summary>
+    async Task Undo()
+    {
+        if (_done is null) return;
+        await Tx.UndoPatternAsync(_done);
+        _doneText = null;
+        _done = null;
+        await Preview();
+        await OnChanged.InvokeAsync();
+    }
+}

@@ -7,6 +7,8 @@
 
 <h1>Transactions</h1>
 
+<PatternCategorizer Categories="_cats" OnChanged="Reload" />
+
 <div class="filters">
     <div><label class="form-label small">From</label><input type="date" class="form-control" @bind="From" @bind:after="Reload" /></div>
     <div><label class="form-label small">To</label><input type="date" class="form-control" @bind="To" @bind:after="Reload" /></div>
