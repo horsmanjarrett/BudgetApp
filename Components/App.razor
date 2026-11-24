@@ -1,0 +1,59 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="/" />
+    <meta name="color-scheme" content="light dark" />
+    @* Pick light or dark before anything draws, so the page never flashes white. "auto" follows Windows / the phone. *@
+    <script>
+        (function () {
+            var root = document.documentElement, media = matchMedia('(prefers-color-scheme: dark)');
+            function pref() { try { return localStorage.getItem('theme') || 'auto'; } catch (e) { return 'auto'; } }
+            function apply() {
+                var p = pref();
+                root.setAttribute('data-theme-pref', p);
+                root.setAttribute('data-bs-theme', p === 'auto' ? (media.matches ? 'dark' : 'light') : p);
+            }
+            apply();
+            media.addEventListener('change', apply);
+            window.budgetTheme = {
+                // Flip light <-> dark. Landing on what Windows already uses goes back to following Windows.
+                toggle: function () {
+                    var next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+                    var system = media.matches ? 'dark' : 'light';
+                    try { if (next === system) localStorage.removeItem('theme'); else localStorage.setItem('theme', next); } catch (e) { }
+                    apply();
+                }
+            };
+        })();
+    </script>
+    <link rel="stylesheet" href="@Assets["lib/bootstrap/dist/css/bootstrap.min.css"]" />
+    <link rel="stylesheet" href="@Assets["app.css"]" />
+    <link rel="stylesheet" href="@Assets["BudgetApp.styles.css"]" />
+    <ImportMap />
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="favicon.png" />
+    <meta name="theme-color" content="#002d72" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Budget" />
+    <HeadOutlet @rendermode="Interactive" />
+</head>
+
+<body>
+    <Routes @rendermode="Interactive" />
+    <script src="@Assets["chart-tips.js"]"></script>
+    <script src="_framework/blazor.web.js"></script>
+</body>
+
+</html>
+
+@code {
+    // No prerendering: every page loads its data when it starts, and prerendering made that happen twice on each
+    // full page load (once for the first paint, again when the live connection started). Locally the connection is
+    // up in a moment, so nothing is lost.
+    static readonly IComponentRenderMode Interactive = new InteractiveServerRenderMode(prerender: false);
+}

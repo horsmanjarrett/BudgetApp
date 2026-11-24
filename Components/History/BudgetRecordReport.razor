@@ -1,0 +1,60 @@
+@* How each budget has held up over the last 12 full months, what's really spent, and a budget that would usually hold. *@
+
+<div class="card mb-3"><div class="card-body">
+    <h2 class="h5 mb-1">Budget track record</h2>
+    @if (_records.Count == 0)
+    {
+        <p class="text-muted mb-0">No budgets yet. <a href="budgets">Set some</a> and their history shows here.</p>
+    }
+    else
+    {
+        <p class="small text-muted mb-2">
+            Each of the last @_monthCount full months against today's budget (pay-period budgets restated for a month):
+            <span class="budget-dot over"></span> over, <span class="budget-dot close"></span> within 10%, <span class="budget-dot ok"></span> under.
+            <b>Typical</b> is the middle month; <b>suggested</b> would have covered about 4 months in 5.
+        </p>
+        <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Category</th><th class="text-end">Budget / month</th><th>Last @_monthCount months</th><th class="text-end">Over</th><th class="text-end">Typical</th><th class="text-end">Average</th><th class="text-end">Suggested</th></tr></thead>
+            <tbody>
+            @foreach (var r in _records)
+            {
+                var budget = r.Months.Count > 0 ? r.Months[^1].Budget : r.CurrentBudget;
+                <tr>
+                    <td><CatChip Name="@r.Name" Color="@Data.ColorFor(r.CategoryId)" /></td>
+                    <td class="text-end num">@Fmt.Money(budget)@(r.Per == BudgetPeriod.PayPeriod ? "*" : "")</td>
+                    <td class="text-nowrap">
+                        @foreach (var m in r.Months)
+                        {
+                            <span class="budget-dot @Budgets.Css(m.Status)" title="@($"{m.Month.Start:MMMM yyyy}: {Fmt.Money(m.Spent)} of {Fmt.Money(m.Budget)}")"></span>
+                        }
+                    </td>
+                    <td class="text-end num @(r.Over > r.Months.Count / 3 ? "text-danger fw-semibold" : "")">@r.Over of @r.Months.Count</td>
+                    <td class="text-end num">@Fmt.Money(r.Typical)</td>
+                    <td class="text-end num">@Fmt.Money(r.Average)</td>
+                    <td class="text-end num">
+                        @Fmt.Money(r.Suggested)
+                        @if (r.Suggested > budget * 1.05m) { <div class="small text-danger">raise it</div> }
+                        else if (r.Suggested < budget * 0.8m) { <div class="small text-success">could lower</div> }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+        @if (_records.Any(r => r.Per == BudgetPeriod.PayPeriod)) { <p class="small text-muted mt-1 mb-0">* A pay-period budget, shown as its monthly equivalent.</p> }
+    }
+</div></div>
+
+@code {
+    [Parameter, EditorRequired] public HistoryData Data { get; set; } = default!;
+
+    List<BudgetRecord> _records = [];
+    int _monthCount;
+
+    protected override void OnParametersSet()
+    {
+        var full = History.FullMonths(Data.Calendar, new DateOnly(Today.Year, Today.Month, 1).AddMonths(-12), Today, Today)
+            .Where(m => m.Start >= Data.First).ToList();
+        _monthCount = full.Count;
+        _records = History.BudgetTrackRecord(Data.Rows, Data.Budgets, full, Data.Calendar);
+    }
+}

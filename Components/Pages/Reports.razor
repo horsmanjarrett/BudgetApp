@@ -1,0 +1,336 @@
+@page "/reports"
+@inject IDbContextFactory<BudgetDb> DbFactory
+
+<PageTitle>Reports</PageTitle>
+
+<div class="friendly">
+<h1>Reports</h1>
+
+@if (_filter is null)
+{
+    <p class="text-muted">Loading…</p>
+}
+else
+{
+<ReportFilterPanel Filter="_filter" Accounts="_accounts" Categories="_cats" People="_people" OnChanged="Compute" />
+
+<ReportSummary RangeLabel="@_filter.RangeLabel" In="_in" Out="_out" ToSavings="_toSavings" Colors="_colors" CardIncluded="_cardIncluded"
+               HasCard="@_accounts.Any(a => a.Role == AccountRole.CreditCard)"
+               BiggestCosts="@(_paretoByMerchant ? [] : _pareto)" LastDay="@(_days.Count > 0 ? _days[^1] : null)" />
+
+<div class="card mb-3"><div class="card-body">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+    <h2 class="h5 mb-1">Account balance &amp; daily money in / out</h2>
+    @if (_canForecast)
+    {
+        <div class="d-flex flex-wrap gap-2">
+            @if (_forecastDays > 0)
+            {
+                <Segmented Options="ForecastModes" @bind-Value="_forecastMode" @bind-Value:after="Compute" Label="Forecast type"
+                           Title="@(m => m == ForecastMode.Certain ? "Only confirmed bills, paycheques and subscriptions" : "Plus everyday spending at your recent monthly average")" />
+            }
+            <Segmented Options="ForecastLengths" @bind-Value="_forecastDays" @bind-Value:after="Compute" Label="Forecast length" />
+        </div>
+    }
+    </div>
+    <p class="small text-muted mb-2">
+        Balance of @(_balanceAccounts.Count == 0 ? "no accounts" : string.Join(", ", _balanceAccounts.Select(a => a.Name))) at the end of each day; hover any day for exact numbers.
+        The balance always includes every transaction; the in/out bars follow the category filter.
+        @if (_balanceAccounts.Any(a => a.KnownBalance is null))
+        {
+            <span class="text-warning-emphasis">No known balance for @string.Join(", ", _balanceAccounts.Where(a => a.KnownBalance is null).Select(a => a.Name)), so it starts from $0. <a href="accounts">Set one on Accounts</a>.</span>
+        }
+    </p>
+    @if (_canForecast && _forecastDays > 0)
+    {
+        <p class="small text-muted mb-2">
+            The dashed line after today adds your @_confirmedCount confirmed recurring item(s) from <a href="bills">Bills &amp; recurring</a> to today's balance.
+            Ones on a credit card (like subscriptions on the VISA) are counted the day they're charged, so the card payment itself is left out.
+            @if (_forecastMode == ForecastMode.Certain)
+            {
+                <span>Everyday spending isn't included; switch to <b>+ usual spending</b> to add it.</span>
+            }
+            else if (_forecast is { TypicalPeriod: { } tp })
+            {
+                <span>Everyday spending is added at your @tp.Label average of <b>@Fmt.Money(_forecast.TypicalPerMonth)/month</b> (@Fmt.Money(Math.Round(_forecast.TypicalPerMonth * 12 / 365, 2))/day):
+                    @string.Join(", ", _forecast.Typical.Take(6).Select(t => $"{t.Category} {Fmt.Money(t.PerMonth)}"))@(_forecast.Typical.Count > 6 ? ", …" : "").</span>
+            }
+            else
+            {
+                <span class="text-warning-emphasis">No full month of history yet, so there's no average to add.</span>
+            }
+            @if (_confirmedCount == 0) { <span class="text-warning-emphasis">Nothing is confirmed yet.</span> }
+        </p>
+    }
+    <BalanceChart Days="_days" Projection="_projection" ProjectionLabel="@(_forecastMode == ForecastMode.Certain ? "Forecast: confirmed bills & pay" : "Forecast: bills, pay & usual spending")" />
+</div></div>
+
+<div class="card mb-3"><div class="card-body">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+        <div>
+            <h2 class="h5 mb-1">Saving vs. under water</h2>
+            <p class="small text-muted mb-2">Income minus spending for each @(_trendByPay ? "pay period" : "month") (@_trendRange); what's left over is saved or stays unspent. Hover a bar to see its biggest one-off expense (from chequing or the card, leaving out regular bills).</p>
+        </div>
+        <Segmented Options="TrendGroupings" @bind-Value="_trendByPay" @bind-Value:after="Compute" Label="Trend grouping" />
+    </div>
+    <SavingsTrendChart Buckets="_trend" />
+    <details class="mt-2">
+        <summary class="small">Show as table</summary>
+        <Paged Items="Enumerable.Reverse(_trend).ToList()" Context="shown">
+        <div class="table-responsive"><table class="table table-sm align-middle mb-0 mt-2">
+            <thead><tr><th>Period</th><th class="text-end">Income</th><th class="text-end">Spending</th><th class="text-end">Left over / under water</th><th class="text-end">Saved</th><th class="text-end">Rate</th><th>Biggest one-off expense</th></tr></thead>
+            <tbody>
+            @foreach (var b in shown)
+            {
+                <tr>
+                    <td class="text-nowrap">@b.Label</td>
+                    <td class="text-end num">@Fmt.Money(b.In)</td>
+                    <td class="text-end num">@Fmt.Money(b.Out)</td>
+                    <td class="text-end num @Fmt.NetCss(b.Net)">@Fmt.NetMoney(b.Net)</td>
+                    <td class="text-end num">@Fmt.Money(b.ToSavings)</td>
+                    <td class="text-end num">@(b.Rate is { } r ? r.ToString("0%") : "—")</td>
+                    <td class="small">@(b.Biggest is { } o ? $"{o.Name} {Fmt.Money(o.Amount)} ({o.Date:MMM d})" : "—")</td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+        </Paged>
+    </details>
+</div></div>
+
+<div class="card mb-3"><div class="card-body">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+        <div>
+            <h2 class="h5 mb-1">Track categories over time</h2>
+            <p class="small text-muted mb-2">@TrackSummary()</p>
+        </div>
+        <Segmented Options="TrackGroupings" @bind-Value="_trackByCategory" @bind-Value:after="Compute" Label="Split bars by" />
+    </div>
+    <details class="mb-2" open="@(_track.Count == 0)">
+        <summary class="small fw-semibold">Categories: @(_track.Count == 0 ? "pick some" : string.Join(", ", _cats.Where(c => _track.Contains(c.Id)).Select(c => c.Name)))</summary>
+        <div class="track-picks mt-1">
+            @foreach (var c in _cats.Where(c => c.Kind == CategoryKind.Expense))
+            {
+                <label class="form-check form-check-inline">
+                    <input type="checkbox" class="form-check-input" checked="@_track.Contains(c.Id)" @onchange="e => ToggleTrack(c.Id, e)" /> <span class="cat-dot" style="background:@CategoryColors.For(c)"></span>@c.Name
+                </label>
+            }
+        </div>
+    </details>
+    <StackedBarChart Data="_breakdown" Colors="_breakdownColors" AriaLabel="@($"Monthly spending on {string.Join(", ", _cats.Where(c => _track.Contains(c.Id)).Select(c => c.Name))}")" />
+</div></div>
+
+<div class="row g-3 mb-3">
+<div class="@(_bva is null ? "col-12" : "col-xl-7")">
+<div class="card h-100"><div class="card-body">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+        <div>
+            <h2 class="h5 mb-1">Where the money goes: highest to lowest</h2>
+            <p class="small text-muted mb-2">Spending for @_filter.RangeLabel. The highlighted rows make up 80% of it. Click a row to see its transactions.</p>
+        </div>
+        <Segmented Options="ParetoGroupings" @bind-Value="_paretoByMerchant" @bind-Value:after="Compute" Label="Pareto grouping" />
+    </div>
+    <ParetoChart Items="_pareto" Colors="_colors" ItemLabel="@(_paretoByMerchant ? "Merchant" : "Category")" Selected="_drill" OnSelect="k => _drill = _drill == k ? null : k" />
+</div></div>
+</div>
+@if (_bva is { } bva)
+{
+    <div class="col-xl-5">
+        <BudgetVsActualCard Comparison="bva" RangeLabel="@_filter.RangeLabel" InProgress="_filter.Period.Contains(Today)" Colors="_colors"
+                            OnShowMonthly="() => { _filter.SetType(PeriodType.Monthly); Compute(); }" />
+    </div>
+}
+</div>
+
+<OwnerSplitCard Split="_byOwner" People="_people"
+                Caption="@($"For {_filter.RangeLabel}. Each transaction counts for its owner (the account's, unless you set one on the transaction).")" />
+
+@if (_drill is { } key)
+{
+    <TransactionListCard Title="@(_pareto.FirstOrDefault(c => c.Key == key)?.Name ?? "")" OnClose="() => _drill = null"
+                         Rows="@_rows.Where(Reporting.IsSpending).Where(r => Reporting.InGroup(r, key, _paretoByMerchant)).OrderByDescending(r => r.Date).ToList()" />
+}
+
+<CategoryTotalsCard Lines="_byCat" Months="_months" Colors="_colors" />
+}
+</div>
+
+@code {
+    static readonly (ForecastMode, string)[] ForecastModes = [(ForecastMode.Certain, "Certain"), (ForecastMode.Typical, "+ usual spending")];
+    static readonly (int, string)[] ForecastLengths = [(0, "No forecast"), (30, "30 days"), (60, "60 days")];
+    static readonly (bool, string)[] TrendGroupings = [(false, "By month"), (true, "By pay period")];
+    static readonly (bool, string)[] ParetoGroupings = [(false, "By category"), (true, "By merchant")];
+    static readonly (bool, string)[] TrackGroupings = [(false, "By merchant"), (true, "By category")];
+
+    ReportFilter? _filter;
+    bool _trendByPay, _paretoByMerchant;
+
+    // Loaded once.
+    List<Category> _cats = [];
+    List<Account> _accounts = [];
+    Dictionary<int, Account> _accountById = [];
+    List<TxRow> _all = [];
+    Dictionary<int, string> _colors = [];
+    People _people = People.Default;
+    Forecast? _forecast;
+    List<CategoryBudget> _budgets = [];
+    /// <summary>Recurring bills and paycheques (not dismissed), left out of "biggest one-off expense".</summary>
+    HashSet<(int AccountId, string MerchantKey)> _recurring = [];
+    /// <summary>Merchants shopped at most months (groceries, gas), with their usual purchase size.</summary>
+    Dictionary<string, decimal> _routine = [];
+
+    // Recalculated whenever a filter changes.
+    List<TxRow> _rows = [];
+    bool _cardIncluded;
+    decimal _in, _out, _toSavings;
+    int _months = 1;
+    List<BalanceDay> _days = [];
+    List<Account> _balanceAccounts = [];
+    List<ForecastDay> _projection = [];
+    ForecastMode _forecastMode = ForecastMode.Certain;
+    int _forecastDays = 30, _confirmedCount;
+    bool _canForecast;
+    List<SavingsBucket> _trend = [];
+    string _trendRange = "";
+    List<Ranked> _pareto = [];
+    string? _drill;
+    BudgetComparison? _bva;
+    OwnerSplit _byOwner = new([], 0, null);
+    List<CategoryTotal> _byCat = [];
+    // "Track categories over time": its own category choice (starting with Utilities); the period, accounts and people filters apply.
+    readonly HashSet<int> _track = [];
+    bool _trackByCategory;
+    Breakdown _breakdown = new([], []);
+    List<string> _breakdownColors = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _cats = await db.Categories.AsNoTracking().OrderBy(c => c.Name).ToListAsync();
+        _accounts = (await db.Accounts.AsNoTracking().ToListAsync())
+            .OrderBy(a => Array.IndexOf(AccountRoles.Groups, AccountRoles.Group(a.Role))).ThenBy(a => a.Name).ToList();
+        _accountById = _accounts.ToDictionary(a => a.Id);
+        _people = await People.LoadAsync(db);
+        _colors = await CategoryColors.LoadAsync(db);
+        _recurring = (await db.RecurringItems.AsNoTracking().Where(r => r.Status != RecurringStatus.Dismissed)
+            .Select(r => new { r.AccountId, r.MerchantKey }).ToListAsync()).Select(r => (r.AccountId, r.MerchantKey)).ToHashSet();
+        _all = await Reporting.LoadRowsAsync(db, null, null);
+        _routine = Reporting.RoutineMerchants(_all);
+        _forecast = await Forecast.LoadAsync(db, Today);
+        _budgets = await db.CategoryBudgets.AsNoTracking().Include(b => b.Category).ToListAsync();
+
+        _filter = new ReportFilter(new PeriodCalendar(await PaySchedule.LoadAsync(db)), await db.Transactions.MinAsync(t => (DateOnly?)t.Date) ?? Today);
+        // Start with the main chequing account plus the credit cards (card purchases are spending); tick others to add them.
+        _filter.Accounts.UnionWith(_accounts.Take(1).Concat(_accounts.Where(a => a.Role == AccountRole.CreditCard)).Select(a => a.Id));
+        // Transfers between your own accounts are neither income nor spending, so they start unchecked.
+        _filter.Categories.UnionWith(_cats.Where(c => c.Kind != CategoryKind.Transfer).Select(c => c.Id).Append(0));
+        if (_cats.FirstOrDefault(c => c.Role == CategoryRole.Utilities) is { } utilities) _track.Add(utilities.Id);
+        Compute();
+    }
+
+    void Compute()
+    {
+        var f = _filter!;
+        var (from, to) = f.Range;
+        // Card purchases are spending the day you buy, so with a card ticked its payments don't count again.
+        _cardIncluded = _accounts.Any(a => a.Role == AccountRole.CreditCard && f.Accounts.Contains(a.Id) && _all.Any(r => r.AccountId == a.Id));
+        var filtered = Reporting.CountCardPurchases(_all.Where(f.Matches), _cardIncluded);
+        _rows = filtered.Where(r => r.Date >= from && r.Date <= to).ToList();
+
+        _byOwner = Reporting.ByOwner(_rows, _people, _accountById);
+        _in = Reporting.MoneyIn(_rows);
+        _out = Reporting.MoneyOut(_rows);
+        _toSavings = Reporting.ToSavings(_rows, _accountById);
+        _months = Reporting.MonthsSpanned(from, to);
+        _byCat = Reporting.CategoryTotals(_rows);
+
+        ComputeBalance(from, to);
+        _trend = Trend(filtered, from, to);
+        ComputeTracker(from, to);
+
+        _pareto = Reporting.SpendingRanked(_rows, _paretoByMerchant);
+        if (_drill is { } d && !_pareto.Any(p => p.Key == d)) _drill = null;
+
+        _bva = f.IsSinglePeriod && _budgets.Count > 0
+            ? Budgets.Compare(_budgets.Where(b => f.Categories.Contains(b.CategoryId)), _rows, _all.Where(r => f.Accounts.Contains(r.AccountId)),
+                f.Period, f.Calendar, f.Type == PeriodType.Monthly, Today)
+            : null;
+    }
+
+    /// <summary>Daily balance of the chequing-type accounts in the selection (or whatever is selected, if none are), plus the forecast.</summary>
+    void ComputeBalance(DateOnly from, DateOnly to)
+    {
+        var selected = _accounts.Where(a => _filter!.Accounts.Contains(a.Id)).ToList();
+        _balanceAccounts = selected.Where(a => AccountRoles.IsCash(a.Role)).ToList();
+        if (_balanceAccounts.Count == 0) _balanceAccounts = selected;
+        var ids = _balanceAccounts.Select(a => a.Id).ToHashSet();
+
+        var balances = Reporting.DailyBalances(_all, _balanceAccounts, from, to > Today && from <= Today ? Today : to);
+        var flows = _rows.Where(r => ids.Contains(r.AccountId)).GroupBy(r => r.Date)
+            .ToDictionary(g => g.Key, g => (In: Reporting.MoneyIn(g), Out: Reporting.MoneyOut(g)));
+        _days = balances.Select(b => flows.TryGetValue(b.Date, out var fl) ? new BalanceDay(b.Date, b.Balance, fl.In, fl.Out) : new BalanceDay(b.Date, b.Balance, 0, 0)).ToList();
+
+        // Forecast: only when the range reaches today, from today's balance plus confirmed recurring items.
+        _canForecast = _days.Count > 0 && _days[^1].Date == Today;
+        _confirmedCount = _forecast?.ItemsFor(ids).Count ?? 0;
+        _projection = _canForecast && _forecastDays > 0 && _forecast is not null
+            ? _forecast.Project(_days[^1].Balance, Today, Today.AddDays(_forecastDays), ids, _forecastMode)
+            : [];
+    }
+
+    /// <summary>Saved or under water per month or pay period: those in the range, or the last 12 if the range is shorter than 3.</summary>
+    List<SavingsBucket> Trend(List<TxRow> filtered, DateOnly from, DateOnly to)
+    {
+        var cal = _filter!.Calendar;
+        var type = _trendByPay ? PeriodType.PayPeriod : PeriodType.Monthly;
+        var buckets = cal.Buckets(type, from, to);
+        if (buckets.Count < 3)
+        {
+            var last = cal.Containing(type, to);
+            buckets = cal.Buckets(type, cal.Shift(type, last, -11).Start, last.End);
+        }
+        _trendRange = buckets.Count == 0 ? "" : $"{buckets[0].Start:MMM yyyy} – {buckets[^1].End:MMM yyyy}";
+        return buckets.Select(b =>
+        {
+            var rows = filtered.Where(r => b.Contains(r.Date)).ToList();
+            var shortLabel = _trendByPay ? b.Start.ToString("MMM d") : b.Start.ToString(b.Start.Month == 1 || b == buckets[0] ? "MMM yy" : "MMM");
+            // One-offs mostly happen on the card, so look across every everyday account, whichever accounts are ticked.
+            var biggest = Reporting.BiggestOneOff(_all.Where(r => b.Contains(r.Date) && OneOffCandidate(r)), _recurring, _routine);
+            return new SavingsBucket(_trendByPay ? b.Label : b.Start.ToString("MMMM yyyy"), shortLabel,
+                Reporting.MoneyIn(rows), Reporting.MoneyOut(rows), Reporting.ToSavings(rows, _accountById),
+                biggest is null ? null : new OneOff(biggest.MerchantKey.Length > 0 ? biggest.MerchantKey : biggest.Description, -biggest.Amount, biggest.Date));
+        }).ToList();
+    }
+
+    /// <summary>Monthly bars for the tracked categories, split by merchant (or category), over the selected range.</summary>
+    void ComputeTracker(DateOnly from, DateOnly to)
+    {
+        var f = _filter!;
+        var rows = Reporting.CountCardPurchases(_all.Where(r => r.Date >= from && r.Date <= to && _track.Contains(r.CategoryId ?? 0)
+            && f.Accounts.Contains(r.AccountId) && f.Owners.Contains(r.Owner)), _cardIncluded);
+        _breakdown = Reporting.Breakdown(rows, f.Calendar.Buckets(PeriodType.Monthly, from, to), byMerchant: !_trackByCategory);
+        _breakdownColors = _breakdown.Parts.Select((p, i) => p.Key == Reporting.OtherKey ? "var(--viz-other)"
+            : _trackByCategory ? CategoryColors.ForKey(_colors, p.Key) ?? CategoryColors.Uncategorized
+            : $"var(--viz-{i % 7 + 1})").ToList();
+    }
+
+    void ToggleTrack(int id, ChangeEventArgs e)
+    {
+        if (e.Value is true) _track.Add(id); else _track.Remove(id);
+        Compute();
+    }
+
+    string TrackSummary()
+    {
+        // Months still to come (e.g. November in "2026") don't count toward the average.
+        var months = _breakdown.Bars.Count(b => b.Period.Start <= Today);
+        if (_track.Count == 0) return "Tick categories (e.g. Utilities) to see what they cost each month, split by who you paid.";
+        if (_breakdown.Total <= 0 || months == 0) return $"Nothing spent on these in {_filter!.RangeLabel}.";
+        return $"{Fmt.Money(_breakdown.Total)} over {months} month{(months == 1 ? "" : "s")} ({_filter!.RangeLabel}), about {Fmt.Money(_breakdown.Total / months)} a month. "
+            + "Each bar is a month; hover one for its breakdown. Pick Annually or a custom range above for a longer view.";
+    }
+
+    /// <summary>Spending in chequing or on a card that matches the category and person filters.</summary>
+    bool OneOffCandidate(TxRow r) => _filter!.Categories.Contains(r.CategoryId ?? 0) && _filter.Owners.Contains(r.Owner)
+        && _accountById.TryGetValue(r.AccountId, out var a) && (AccountRoles.IsCash(a.Role) || a.Role == AccountRole.CreditCard);
+}

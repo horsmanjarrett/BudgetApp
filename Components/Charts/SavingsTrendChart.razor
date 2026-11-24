@@ -1,0 +1,104 @@
+@using static BudgetApp.Components.Charts.ChartMath
+
+@* Net saved per period (income − spending). Above zero = saved, below = under water. Hover a bar for the breakdown. *@
+
+@if (Buckets.Count == 0)
+{
+    <p class="text-muted mb-0">Nothing to show for this range.</p>
+}
+else
+{
+    <div class="viz-legend">
+        <span><i class="sw" style="background:var(--viz-saved)"></i>▲ Left over</span>
+        <span><i class="sw" style="background:var(--viz-under)"></i>▼ Under water</span>
+        <span><i class="sw line dashed"></i>Average @Fmt.Money(_avg)</span>
+    </div>
+    <svg class="viz" viewBox="0 0 @W @H" role="img" aria-label="Net saved per period">
+        @foreach (var t in _ticks)
+        {
+            <g>
+                <line class="@(t == 0 ? "zero" : "grid")" x1="@L" x2="@(W - R)" y1="@F(Y(t))" y2="@F(Y(t))" />
+                <text class="axis" x="@(L - 8)" y="@F(Y(t) + 4)" text-anchor="end">@ShortMoney(t)</text>
+            </g>
+        }
+        @for (var i = 0; i < Buckets.Count; i++)
+        {
+            var b = Buckets[i];
+            var v = (double)b.Net;
+            var x = X(i);
+            var bw = Math.Min(48, Step * 0.62);
+            var top = Math.Min(Y(v), Y(0));
+            var h = Math.Max(1, Math.Abs(Y(v) - Y(0)));
+            <path class="bar" d="@BarPath(x - bw / 2, bw, top, h, v >= 0)" fill="@(v >= 0 ? "var(--viz-saved)" : "var(--viz-under)")" />
+            @if (_labelled.Contains(i))
+            {
+                <g><text class="note" x="@F(x)" y="@F(v >= 0 ? top - 6 : top + h + 14)" text-anchor="middle">@ShortMoney(v)</text></g>
+            }
+            @if (Buckets.Count <= 16 || i % (int)Math.Ceiling(Buckets.Count / 16.0) == 0)
+            {
+                <g><text class="axis" x="@F(x)" y="@(H - 6)" text-anchor="middle">@b.ShortLabel</text></g>
+            }
+        }
+        <line class="avg" x1="@L" x2="@(W - R)" y1="@F(Y((double)_avg))" y2="@F(Y((double)_avg))" />
+
+        @for (var i = 0; i < Buckets.Count; i++)
+        {
+            var b = Buckets[i];
+            var x = X(i);
+            <g class="hit" data-tip="@Tip(b.Label, TipRows(b))">
+                <rect x="@F(x - Step / 2)" y="@T" width="@F(Step)" height="@(Bottom - T)" fill="transparent" />
+                <rect class="guide-band" x="@F(x - Step / 2)" y="@T" width="@F(Step)" height="@(Bottom - T)" />
+            </g>
+        }
+    </svg>
+}
+
+@code {
+    [Parameter, EditorRequired] public List<SavingsBucket> Buckets { get; set; } = [];
+
+    const int W = 1000, H = 300, L = 64, R = 16, T = 12;
+    const double Bottom = 270;
+
+    List<double> _ticks = [0, 1];
+    decimal _avg;
+    HashSet<int> _labelled = [];
+
+    double Step => (W - L - R) / (double)Math.Max(1, Buckets.Count);
+    double X(int i) => L + (i + 0.5) * Step;
+    double Y(double v) => Bottom - (v - _ticks[0]) / (_ticks[^1] - _ticks[0]) * (Bottom - T - 12);
+
+    /// <summary>The month's totals, then its biggest one-off expense (not a regular bill).</summary>
+    static List<(string, string)> TipRows(SavingsBucket b)
+    {
+        List<(string, string)> rows =
+        [
+            ("Income", Fmt.Money(b.In)), ("Spent", Fmt.Money(b.Out)), ("Saved", Fmt.Money(b.ToSavings)),
+            (b.Net - b.ToSavings >= 0 ? "Unspent" : "Overspent", Fmt.Money(b.Net - b.ToSavings)), ("Left over", b.Rate is { } r ? $"{Fmt.Money(b.Net)} ({r:0%})" : Fmt.Money(b.Net)),
+        ];
+        if (b.Biggest is { } o)
+        {
+            rows.Add(("Biggest one-off expense:", ""));
+            rows.Add(($"{(o.Name.Length > 20 ? o.Name[..19] + "…" : o.Name)} · {o.Date:MMM d}", Fmt.Money(o.Amount)));
+        }
+        return rows;
+    }
+
+    /// <summary>A bar with 4px rounded corners on its data end only (the end away from zero).</summary>
+    static string BarPath(double x, double w, double y, double h, bool up)
+    {
+        var r = Math.Min(4, Math.Min(w / 2, h));
+        return up
+            ? $"M{F(x)},{F(y + h)}V{F(y + r)}Q{F(x)},{F(y)} {F(x + r)},{F(y)}H{F(x + w - r)}Q{F(x + w)},{F(y)} {F(x + w)},{F(y + r)}V{F(y + h)}Z"
+            : $"M{F(x)},{F(y)}V{F(y + h - r)}Q{F(x)},{F(y + h)} {F(x + r)},{F(y + h)}H{F(x + w - r)}Q{F(x + w)},{F(y + h)} {F(x + w)},{F(y + h - r)}V{F(y)}Z";
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (Buckets.Count == 0) return;
+        var nets = Buckets.Select(b => (double)b.Net).ToList();
+        _ticks = NiceTicks(Math.Min(0, nets.Min()), Math.Max(0, nets.Max()), 5);
+        _avg = Buckets.Average(b => b.Net);
+        // Label only the latest bar and the best and worst ones.
+        _labelled = [Buckets.Count - 1, nets.IndexOf(nets.Max()), nets.IndexOf(nets.Min())];
+    }
+}

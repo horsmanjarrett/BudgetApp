@@ -1,0 +1,58 @@
+@* How long each business takes to pay back expenses, and what's been waiting longest. *@
+
+<div class="card mb-3"><div class="card-body">
+    <h2 class="h5 mb-1">Reimbursement timing</h2>
+    @if (Data.Payers.Count == 0)
+    {
+        <p class="text-muted mb-0">No businesses set up on <a href="reimbursements">Reimbursements</a> yet.</p>
+    }
+    else
+    {
+        <p class="small text-muted mb-2">Days from each expense to the payment that finished paying it back (payments cover the oldest expenses first).</p>
+        @foreach (var (s, paid) in _payers)
+        {
+            var oldest = s.Outstanding.FirstOrDefault();
+            <h3 class="h6 mt-3">@s.Payer.Name</h3>
+            @if (paid.Count == 0)
+            {
+                <p class="small text-muted mb-1">Nothing paid back yet.</p>
+            }
+            else
+            {
+                <div class="tiles">
+                    <div class="tile"><div class="label">Typical wait</div><div class="value">@History.Percentile(paid.Select(p => (decimal)p.Days), 0.5m).ToString("0") days</div><div class="sub">@paid.Count expense@(paid.Count == 1 ? "" : "s") paid back</div></div>
+                    <div class="tile"><div class="label">Average</div><div class="value">@Math.Round(paid.Average(p => p.Days)) days</div></div>
+                    <div class="tile"><div class="label">Longest</div><div class="value">@paid.Max(p => p.Days) days</div></div>
+                    @if (oldest is not null)
+                    {
+                        <div class="tile tile-warn"><div class="label">Waiting longest</div><div class="value">@(Today.DayNumber - oldest.Date.DayNumber) days</div><div class="sub">@Fmt.Money(oldest.StillOwed) from @oldest.Date.ToString("MMM d")</div></div>
+                    }
+                </div>
+                <details>
+                    <summary class="small">Show each expense</summary>
+                    <Paged Items="Enumerable.Reverse(paid).ToList()" Context="shown">
+                    <table class="table table-sm mb-0 mt-2">
+                        <thead><tr><th>Spent</th><th>Description</th><th class="text-end">Amount</th><th>Paid back</th><th class="text-end">Days</th></tr></thead>
+                        <tbody>
+                        @foreach (var p in shown)
+                        {
+                            <tr><td class="text-nowrap">@p.Expense.Date.ToString("yyyy-MM-dd")</td><td class="small">@p.Expense.Description</td><td class="text-end num">@Fmt.Money(p.Expense.Amount)</td>
+                                <td class="text-nowrap">@p.PaidOn.ToString("yyyy-MM-dd")</td><td class="text-end num">@p.Days</td></tr>
+                        }
+                        </tbody>
+                    </table>
+                    </Paged>
+                </details>
+            }
+        }
+    }
+</div></div>
+
+@code {
+    [Parameter, EditorRequired] public HistoryData Data { get; set; } = default!;
+
+    List<(PayerStatus Status, List<PaidBack> Paid)> _payers = [];
+
+    protected override void OnParametersSet() =>
+        _payers = Data.Payers.Select(s => (s, History.Turnaround(s.Expenses ?? [], s.Payments))).ToList();
+}

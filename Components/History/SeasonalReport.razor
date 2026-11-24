@@ -1,0 +1,61 @@
+@* Average spending per category in each month of the year, as a heat map: which months are expensive, and how much
+   to set aside each month to even them out. *@
+
+<div class="card mb-3"><div class="card-body">
+    <h2 class="h5 mb-1">Seasonal pattern</h2>
+    @if (_lines.Count == 0)
+    {
+        <p class="text-muted mb-0">Needs at least one full month of history.</p>
+    }
+    else
+    {
+        <p class="small text-muted mb-2">
+            Average spending in each month of the year, from @_months full month@(_months == 1 ? "" : "s") of history
+            (@(_months >= 24 ? "two or more years, so the pattern is reliable" : "less than two years, so some months rest on a single year")).
+            Darker = a more expensive month for that category (bills that never change stay plain); the peak month is in bold. <b>Set aside</b> is a year's spending spread evenly, so expensive months are covered.
+        </p>
+        <div class="table-responsive"><table class="table table-sm align-middle mb-0 heat">
+            <thead><tr><th>Category</th>@foreach (var m in MonthNames) { <th class="text-center">@m</th> }<th class="text-end">Set aside / month</th></tr></thead>
+            <tbody>
+            @foreach (var l in _lines.Take(_showAll ? int.MaxValue : 15))
+            {
+                var max = l.ByMonth.Max(v => v ?? 0);
+                var min = l.ByMonth.Where(v => v is not null).Min() ?? 0;
+                <tr>
+                    <td class="text-nowrap"><CatChip Name="@l.Name" Color="@Data.ColorFor(l.CategoryId)" /></td>
+                    @for (var m = 0; m < 12; m++)
+                    {
+                        var v = l.ByMonth[m];
+                        var share = v is { } x && max > min ? (int)Math.Round((x - min) / (max - min) * 70) : 0;
+                        <td class="text-end num heat-cell @(v is not null && v == max && max > min ? "fw-bold" : "")" style="background:color-mix(in srgb, var(--viz-out) @share%, transparent)"
+                            title="@(v is null ? "No full month yet" : $"{l.Name}, {MonthNames[m]}: {Fmt.Money(v)} on average")">@(v is { } y ? ChartMath.ShortMoney((double)y) : "–")</td>
+                    }
+                    <td class="text-end num fw-semibold">@Fmt.Money(Math.Round(l.YearTotal / 12, 2))</td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+        @if (_lines.Count > 15)
+        {
+            <button class="btn btn-link btn-sm px-0" @onclick="() => _showAll = !_showAll">@(_showAll ? "Show the top 15" : $"Show all {_lines.Count} categories")</button>
+        }
+    }
+</div></div>
+
+@code {
+    [Parameter, EditorRequired] public HistoryData Data { get; set; } = default!;
+
+    static readonly string[] MonthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    List<SeasonalLine> _lines = [];
+    int _months;
+    bool _showAll;
+
+    protected override void OnParametersSet()
+    {
+        var full = History.FullMonths(Data.Calendar, Data.First, Today, Today);
+        // A first month that starts mid-month (the first statement) isn't a full month either.
+        full = full.Where(m => m.Start >= Data.First).ToList();
+        _months = full.Count;
+        _lines = History.Seasonal(Data.Rows, full);
+    }
+}

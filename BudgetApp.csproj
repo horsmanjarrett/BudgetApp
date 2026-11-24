@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>BudgetApp</AssemblyName>
+  </PropertyGroup>
+
+  <!-- Publishing (publish.ps1): one self-contained file per platform, with .NET, the web files and SQLite inside it,
+       so it runs on a PC or Mac with nothing installed. Ignored by normal builds and dotnet run. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+    <IsTransformWebConfigDisabled>true</IsTransformWebConfigDisabled>
+    <!-- Serve the web files as-is (no pre-compressed .br/.gz copies to carry around inside the exe). -->
+    <CompressionEnabled>false</CompressionEnabled>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <Content Update="nuget.config;appsettings.Development.json" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
+  <!-- Web files (wwwroot, appsettings.json, the static-assets manifest) are normally left beside the exe; pack them inside it too. -->
+  <Target Name="BundleWebContentIntoSingleFile" BeforeTargets="_ComputeResolvedFilesToPublishTypes;_ComputeFilesToBundle" Condition="'$(PublishSingleFile)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish>
+        <ExcludeFromSingleFile>false</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+  <!-- The web SDK copies wwwroot and its manifest separately from everything else; add those to the bundle as well. -->
+  <Target Name="BundleStaticWebAssetsIntoSingleFile" BeforeTargets="GenerateSingleFileBundle"
+          DependsOnTargets="_SplitPublishStaticWebAssetsByCopyOptions;GenerateStaticWebAssetsPublishManifest" Condition="'$(PublishSingleFile)' == 'true'">
+    <ItemGroup>
+      <FilesToBundle Include="@(_PublishStaticWebAssetsTargetPath)" RelativePath="%(_PublishStaticWebAssetsTargetPath.TargetPath)" />
+      <FilesToBundle Include="$(StaticWebAssetEndpointsPublishManifestPath)" RelativePath="$(TargetName).staticwebassets.endpoints.json" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="ClosedXML" Version="0.104.2" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.10">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.10" />
+    <PackageReference Include="PdfPig" Version="0.1.9" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BudgetShared\BudgetShared.csproj" />
+    <Using Include="BudgetApp.Contracts" />
+  </ItemGroup>
+
+</Project>

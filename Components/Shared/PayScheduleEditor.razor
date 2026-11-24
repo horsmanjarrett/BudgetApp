@@ -1,0 +1,46 @@
+@inject IDbContextFactory<BudgetDb> DbFactory
+@* Shows how pay periods are worked out, with a "change" link to set the schedule by hand. *@
+
+<div class="small text-muted mb-2">
+    @if (_editing)
+    {
+        <span class="d-inline-flex gap-2 align-items-center flex-wrap">
+            Paid
+            <select class="form-select form-select-sm w-auto" @bind="_freq">
+                @foreach (var f in Enum.GetValues<PayFrequency>()) { <option value="@f">@PaySchedule.Label(f)</option> }
+            </select>
+            @if (_freq != PayFrequency.SemiMonthly)
+            {
+                <span>with a payday on</span>
+                <input type="date" class="form-control form-control-sm w-auto" @bind="_anchor" />
+            }
+            <button class="btn btn-sm btn-primary" @onclick="Save">Save</button>
+            <button class="btn btn-sm btn-link" @onclick="() => _editing = false">Cancel</button>
+        </span>
+    }
+    else
+    {
+        <span>Pay periods: @PaySchedule.Label(Schedule.Frequency).ToLowerInvariant()@(Schedule.Frequency == PayFrequency.SemiMonthly ? "" : $", starting on paydays like {Schedule.Anchor:MMM d, yyyy}")
+            @(Schedule.Detected ? " (detected from your paycheques)" : "") ·
+            <button class="btn btn-link btn-sm p-0 align-baseline" @onclick="Edit">change</button></span>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PaySchedule Schedule { get; set; } = null!;
+    [Parameter] public EventCallback<PaySchedule> OnSaved { get; set; }
+
+    bool _editing;
+    PayFrequency _freq;
+    DateOnly _anchor;
+
+    void Edit() => (_editing, _freq, _anchor) = (true, Schedule.Frequency, Schedule.Anchor);
+
+    async Task Save()
+    {
+        var pay = new PaySchedule(_freq, _anchor, false);
+        await using (var db = await DbFactory.CreateDbContextAsync()) await pay.SaveAsync(db);
+        _editing = false;
+        await OnSaved.InvokeAsync(pay);
+    }
+}

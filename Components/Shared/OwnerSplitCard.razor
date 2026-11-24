@@ -1,0 +1,40 @@
+@* Income and spending per person, with joint spending split by income. Shows nothing until something belongs to someone. *@
+
+@if (Split.Lines.Count > 0)
+{
+    <div class="card mb-3"><div class="card-body table-responsive">
+        <h2 class="h5 mb-1">@Title</h2>
+        @if (Caption is not null) { <p class="small text-muted mb-2">@Caption</p> }
+        <table class="table table-sm align-middle mb-2">
+            <thead><tr><th></th><th class="text-end">Income</th><th class="text-end">Spending</th><th class="text-end">Left over / under water</th><th class="text-end">Saved</th></tr></thead>
+            <tbody>
+            @foreach (var o in Split.Lines)
+            {
+                <tr>
+                    <td class="fw-semibold">@o.Name</td>
+                    <td class="text-end num">@Fmt.Money(o.In)</td>
+                    <td class="text-end num">@Fmt.Money(o.Out)</td>
+                    <td class="text-end num @Fmt.NetCss(o.Net)">@Fmt.NetMoney(o.Net)</td>
+                    <td class="text-end num">@Fmt.Money(o.ToSavings)</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        @if (Split.ShareA is { } a)
+        {
+            <p class="small mb-0">
+                <b>Fair share of joint spending (@Fmt.Money(Split.Joint)), split by income:</b>
+                @People.A @a.ToString("0%") = @Fmt.Money(Split.Joint * a) ·
+                @People.B @((1 - a).ToString("0%")) = @Fmt.Money(Split.Joint * (1 - a)).
+                Split evenly it would be @Fmt.Money(Split.Joint / 2) each.
+            </p>
+        }
+    </div></div>
+}
+
+@code {
+    [Parameter, EditorRequired] public OwnerSplit Split { get; set; } = new([], 0, null);
+    [Parameter, EditorRequired] public People People { get; set; } = People.Default;
+    [Parameter] public string Title { get; set; } = "Who spent what";
+    [Parameter] public string? Caption { get; set; }
+}

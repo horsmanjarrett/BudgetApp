@@ -1,0 +1,102 @@
+@using static BudgetApp.Components.Charts.ChartMath
+
+@* Money-over-time lines on one axis, with optional dated markers (today, renewal). Hover for every series' value. *@
+
+@if (Xs.Count < 2)
+{
+    <p class="text-muted mb-0">Nothing to chart yet.</p>
+}
+else
+{
+    @if (Series.Count > 1)
+    {
+        <div class="viz-legend">
+            @foreach (var s in Series)
+            {
+                <span><i class="sw line @(s.Dashed ? "dashed" : "")" style="@(s.Dashed ? "" : $"background:{s.Color}")"></i>@s.Name</span>
+            }
+        </div>
+    }
+    <svg class="viz" viewBox="0 0 @W @H" role="img" aria-label="@Label">
+        @foreach (var t in _ticks)
+        {
+            <g>
+                <line class="@(t == 0 ? "zero" : "grid")" x1="@L" x2="@(W - R)" y1="@F(Y(t))" y2="@F(Y(t))" />
+                <text class="axis" x="@(L - 8)" y="@F(Y(t) + 4)" text-anchor="end">@ShortMoney(t)</text>
+            </g>
+        }
+        @foreach (var (i, label) in _xLabels)
+        {
+            <g><text class="axis" x="@F(X(i))" y="@(H - 6)" text-anchor="middle">@label</text></g>
+        }
+        @for (var m = 0; m < Markers.Count; m++)
+        {
+            var (date, text) = Markers[m];
+            var i = Xs.FindIndex(x => x >= date);
+            if (i < 0) continue;
+            <g>
+                <line class="marker" x1="@F(X(i))" x2="@F(X(i))" y1="@T" y2="@Bottom" />
+                <text class="note" x="@F(X(i) + 4)" y="@(T + 10 + 16 * m)">@text</text>
+            </g>
+        }
+        @foreach (var s in Series)
+        {
+            <path d="@PathFor(s)" fill="none" stroke="@(s.Dashed ? "var(--viz-axis)" : s.Color)" stroke-width="2" stroke-linejoin="round"
+                  stroke-dasharray="@(s.Dashed ? "6 4" : null)" />
+            var last = LastIndex(s);
+            if (last >= 0 && Series.Count <= 4)
+            {
+                <circle cx="@F(X(last))" cy="@F(Y((double)s.Values[last]!.Value))" r="4" fill="@(s.Dashed ? "var(--viz-axis)" : s.Color)" stroke="var(--viz-surface)" stroke-width="2" />
+            }
+        }
+        @for (var i = 0; i < Xs.Count; i++)
+        {
+            var x = X(i);
+            var idx = i;
+            <g class="hit" data-tip="@Tip(Date(Xs[i], XFormat), Series.Select(s => (s.Name, s.Values[idx] is { } v ? Fmt.Money(v) : "paid off")))">
+                <rect x="@F(x - Step / 2)" y="@T" width="@F(Step)" height="@(Bottom - T)" fill="transparent" />
+                <line class="guide" x1="@F(x)" x2="@F(x)" y1="@T" y2="@Bottom" />
+            </g>
+        }
+    </svg>
+}
+
+@code {
+    [Parameter, EditorRequired] public List<DateOnly> Xs { get; set; } = [];
+    [Parameter, EditorRequired] public List<LineSeries> Series { get; set; } = [];
+    [Parameter] public List<(DateOnly Date, string Text)> Markers { get; set; } = [];
+    [Parameter] public string Label { get; set; } = "Chart";
+    [Parameter] public string XFormat { get; set; } = "MMM yyyy";
+
+    const int W = 1000, H = 320, L = 64, R = 16, T = 12;
+    const double Bottom = 290;
+
+    List<double> _ticks = [0, 1];
+    List<(int, string)> _xLabels = [];
+
+    double Step => (W - L - R) / (double)Math.Max(1, Xs.Count - 1);
+    double X(int i) => L + i * Step;
+    double Y(double v) => Bottom - (v - _ticks[0]) / (_ticks[^1] - _ticks[0]) * (Bottom - T - 20);
+
+    int LastIndex(LineSeries s)
+    {
+        for (var i = s.Values.Count - 1; i >= 0; i--) if (s.Values[i] is not null) return i;
+        return -1;
+    }
+
+    string PathFor(LineSeries s) => string.Concat(s.Values.Select((v, i) => (v, i)).Where(p => p.v is not null)
+        .Select((p, n) => $"{(n == 0 ? "M" : "L")}{F(X(p.i))},{F(Y((double)p.v!.Value))}"));
+
+    protected override void OnParametersSet()
+    {
+        var values = Series.SelectMany(s => s.Values).Where(v => v is not null).Select(v => (double)v!.Value).ToList();
+        _ticks = NiceTicks(Math.Min(0, values.DefaultIfEmpty(0).Min()), values.DefaultIfEmpty(1).Max(), 5);
+        // About 10 labels, on January when the axis spans years.
+        _xLabels = [];
+        var years = Xs.Count > 0 && (Xs[^1].DayNumber - Xs[0].DayNumber) > 730;
+        var candidates = Enumerable.Range(0, Xs.Count).Where(i => !years || Xs[i].Month == 1).ToList();
+        var every = Math.Max(1, (int)Math.Ceiling(candidates.Count / 10.0));
+        for (var k = 0; k < candidates.Count; k += every)
+            _xLabels.Add((candidates[k], Date(Xs[candidates[k]], years ? "yyyy" : "MMM yy")));
+    }
+}

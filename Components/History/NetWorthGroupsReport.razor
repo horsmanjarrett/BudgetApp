@@ -1,0 +1,78 @@
+@* Net worth month by month, split into what you own (bank, savings, investments, stocks, property) and owe (cards, mortgage, loans). *@
+
+<div class="card mb-3"><div class="card-body">
+    <h2 class="h5 mb-1">Net worth by group</h2>
+    <p class="small text-muted mb-2">
+        What you own and owe at the end of each month. Debts show below zero. Stocks use today's prices for every month;
+        the house and other items use the values you've entered on <a href="net-worth">Net worth</a>.
+    </p>
+    @if (_xs.Count < 2)
+    {
+        <p class="text-muted mb-0">Not enough history yet.</p>
+    }
+    else
+    {
+        @if (_groups.Any(Big))
+        {
+            <label class="form-check small mb-1">
+                <input type="checkbox" class="form-check-input" @bind="_includeHouse" @bind:after="BuildSeries" /> Include the house and mortgage in the chart (they're much larger than everything else)
+            </label>
+        }
+        <LineChart Xs="_xs" Series="_series" Label="Net worth by group over time" />
+        <div class="table-responsive mt-2"><table class="table table-sm mb-0">
+            <thead><tr><th>Group</th><th class="text-end">@_xs[0].ToString("MMM yyyy")</th><th class="text-end">Now</th><th class="text-end">Change</th></tr></thead>
+            <tbody>
+            @foreach (var g in _groups)
+            {
+                var (first, last) = (_values[g][0], _values[g][^1]);
+                <tr><td>@g</td><td class="text-end num">@Fmt.Money(first)</td><td class="text-end num">@Fmt.Money(last)</td>
+                    <td class="text-end num @(last >= first ? "text-success" : "text-danger")">@(last >= first ? "+" : "−")@Fmt.Money(Math.Abs(last - first))</td></tr>
+            }
+            <tr class="fw-bold"><td>Net worth</td><td class="text-end num">@Fmt.Money(_net[0])</td><td class="text-end num">@Fmt.Money(_net[^1])</td>
+                <td class="text-end num @(_net[^1] >= _net[0] ? "text-success" : "text-danger")">@(_net[^1] >= _net[0] ? "+" : "−")@Fmt.Money(Math.Abs(_net[^1] - _net[0]))</td></tr>
+            </tbody>
+        </table></div>
+    }
+</div></div>
+
+@code {
+    [Parameter, EditorRequired] public HistoryData Data { get; set; } = default!;
+
+    List<DateOnly> _xs = [];
+    List<LineSeries> _series = [];
+    List<string> _groups = [];
+    readonly Dictionary<string, List<decimal>> _values = [];
+    List<decimal> _net = [];
+    bool _includeHouse;
+
+    static bool Big(string group) => group is "Property & other" or "Mortgage";
+
+    static readonly string[] Order = ["Bank accounts", "Savings", "Investments", "Stocks", "Property & other", "Credit cards", "Mortgage", "Other debts"];
+
+    protected override void OnParametersSet()
+    {
+        // Month ends from when every part has a value, up to today (at most 5 years).
+        var start = Data.Worth.FirstDate();
+        _xs = [];
+        for (var d = new DateOnly(start.Year, start.Month, 1).AddMonths(1).AddDays(-1); d < Today; d = d.AddDays(1).AddMonths(1).AddDays(-1)) _xs.Add(d);
+        _xs.Add(Today);
+        _xs = _xs.TakeLast(61).ToList();
+
+        var points = _xs.Select(d => Data.Worth.ItemsOn(d).GroupBy(i => i.Group).ToDictionary(g => g.Key, g => g.Sum(i => i.IsLiability ? -i.Value : i.Value))).ToList();
+        _groups = points.SelectMany(p => p.Keys).Distinct().OrderBy(g => Array.IndexOf(Order, g) is var i && i < 0 ? 99 : i).ToList();
+        _values.Clear();
+        foreach (var g in _groups) _values[g] = points.Select(p => Math.Round(p.GetValueOrDefault(g), 2)).ToList();
+        _net = points.Select(p => Math.Round(p.Values.Sum(), 2)).ToList();
+
+        BuildSeries();
+    }
+
+    void BuildSeries()
+    {
+        var shown = _groups.Where(g => _includeHouse || !Big(g)).ToList();
+        var net = _includeHouse ? _net : _xs.Select((_, i) => shown.Sum(g => _values[g][i])).ToList();
+        _series = shown.Select(g => new LineSeries(g, $"var(--viz-{_groups.IndexOf(g) % 7 + 1})", _values[g].Select(v => (decimal?)v).ToList()))
+            .Append(new LineSeries(_includeHouse || shown.Count == _groups.Count ? "Net worth" : "Net worth without house & mortgage", "var(--rbc-navy)", net.Select(v => (decimal?)v).ToList()))
+            .ToList();
+    }
+}

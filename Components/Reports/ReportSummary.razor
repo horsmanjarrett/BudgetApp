@@ -1,0 +1,68 @@
+@* The plain-words summary and the big tiles at the top of Reports. Every dollar of income is either spent (card purchases
+   included, the day you buy), saved (moved into savings, TFSA or RRSP) or unspent (still in the account), so
+   Income = Spent + Saved + Unspent. *@
+
+@{
+    var unspent = In - Out - ToSavings;
+}
+<div class="summary-card">
+    <p class="summary-main">
+        In <b>@RangeLabel</b> you brought in <b class="amt-in">@Fmt.Money(In)</b>, spent <b class="amt-out">@Fmt.Money(Out)</b>@(CardIncluded ? " (VISA purchases included)" : "")@if (ToSavings > 0) {<span> and saved <b class="amt-good">@Fmt.Money(ToSavings)</b></span>}.
+        @if (unspent >= 0)
+        {
+            <span>That leaves <b class="amt-good">@Fmt.Money(unspent) unspent</b>@(In > 0 ? $", {unspent / In:0%} of what came in" : "").</span>
+        }
+        else
+        {
+            <span>That's <b class="amt-bad">@Fmt.Money(-unspent) more</b> than came in, so it came out of what was already in the account.</span>
+        }
+    </p>
+    @if (HasCard && !CardIncluded)
+    {
+        <p class="summary-sub text-warning-emphasis">VISA isn't ticked above, so card purchases only show up when the card is paid off. Tick it to count them the day you buy.</p>
+    }
+    @if (BiggestCosts.Count > 0)
+    {
+        <p class="summary-sub">
+            Biggest costs:
+            @foreach (var item in BiggestCosts.Take(3))
+            {
+                <CatChip Name="@($"{item.Name} {Fmt.Money(item.Amount)}")" Color="@(CategoryColors.ForKey(Colors, item.Key) ?? CategoryColors.Uncategorized)" />
+            }
+        </p>
+    }
+</div>
+
+<div class="tiles">
+    <div class="tile tile-in"><div class="label">Income</div><div class="value">@Fmt.Money(In)</div><div class="sub">Pay and other money in</div></div>
+    <div class="tile @(unspent >= 0 ? "tile-good" : "tile-bad")">
+        <div class="label" title="Income minus spending minus what you saved: what's still in the account from this income">@(unspent >= 0 ? "Unspent" : "Overspent")</div>
+        <div class="value">@Fmt.Money(unspent)</div>
+        <div class="sub">After @Fmt.Money(Out) spent@(CardIncluded ? " (VISA included)" : "")@(In > 0 && unspent > 0 ? $" · {unspent / In:0%} of income" : "")</div>
+    </div>
+    <div class="tile tile-save">
+        <div class="label" title="Moved into your savings, TFSA and RRSP accounts (less anything taken back out)">Saved</div>
+        <div class="value">@Fmt.Money(ToSavings)</div>
+        <div class="sub">Into savings, TFSA and RRSP@(In > 0 && ToSavings > 0 ? $" · {ToSavings / In:0%} of income" : "")</div>
+    </div>
+    @if (LastDay is { } d)
+    {
+        <div class="tile tile-bal"><div class="label">Balance @(d.Date == Today ? "now" : "on " + d.Date.ToString("MMM d"))</div><div class="value">@Fmt.Money(d.Balance)</div><div class="sub">In the account at the end of the day</div></div>
+    }
+</div>
+
+@code {
+    [Parameter] public string RangeLabel { get; set; } = "";
+    [Parameter] public decimal In { get; set; }
+    /// <summary>Spending: card purchases when made (with a card included), never the card payment as well.</summary>
+    [Parameter] public decimal Out { get; set; }
+    [Parameter] public decimal ToSavings { get; set; }
+    /// <summary>A credit card is among the accounts shown, so its purchases are counted.</summary>
+    [Parameter] public bool CardIncluded { get; set; }
+    /// <summary>There is a credit card account at all (to suggest ticking it).</summary>
+    [Parameter] public bool HasCard { get; set; }
+    /// <summary>Spending by category, highest first (empty to leave the line out).</summary>
+    [Parameter] public IReadOnlyList<Ranked> BiggestCosts { get; set; } = [];
+    [Parameter] public IReadOnlyDictionary<int, string> Colors { get; set; } = new Dictionary<int, string>();
+    [Parameter] public BalanceDay? LastDay { get; set; }
+}

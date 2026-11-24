@@ -1,0 +1,70 @@
+@using static BudgetApp.Components.Charts.ChartMath
+@* A donut of parts of a whole, with a legend listing each part's amount and share.
+   Hovering a slice shows its name and amount in the middle. *@
+
+@if (Slices.Count == 0 || Slices.Sum(s => s.Amount) <= 0)
+{
+    <p class="text-muted mb-0">@EmptyText</p>
+}
+else
+{
+    var total = Slices.Sum(s => s.Amount);
+    <div class="donut-wrap">
+        <svg class="viz donut" viewBox="0 0 220 220" role="img" aria-label="@Label">
+            @{ var start = 0.0; }
+            @foreach (var s in Slices)
+            {
+                var sweep = (double)(s.Amount / total) * 360;
+                <g class="hit">
+                    <path d="@Arc(start, start + sweep)" fill="@s.Color" class="slice" />
+                    <g class="center-tip">
+                        <text x="110" y="104" text-anchor="middle" class="donut-name">@Short(s.Name)</text>
+                        <text x="110" y="126" text-anchor="middle" class="donut-value">@Fmt.Money(s.Amount)</text>
+                        <text x="110" y="144" text-anchor="middle" class="donut-name">@((s.Amount / total).ToString("0%"))</text>
+                    </g>
+                </g>
+                start += sweep;
+            }
+            <g class="center-default">
+                <text x="110" y="104" text-anchor="middle" class="donut-name">@CenterTitle</text>
+                <text x="110" y="128" text-anchor="middle" class="donut-value">@CenterValue</text>
+            </g>
+        </svg>
+        <table class="table table-sm align-middle mb-0 donut-legend">
+            <tbody>
+            @foreach (var s in Slices)
+            {
+                <tr>
+                    <td><i class="sw" style="background:@s.Color"></i>@s.Name</td>
+                    <td class="text-end num">@Fmt.Money(s.Amount)</td>
+                    <td class="text-end num text-muted">@((s.Amount / total).ToString("0%"))</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    public record Slice(string Name, decimal Amount, string Color);
+
+    [Parameter, EditorRequired] public List<Slice> Slices { get; set; } = [];
+    [Parameter] public string CenterTitle { get; set; } = "";
+    [Parameter] public string CenterValue { get; set; } = "";
+    [Parameter] public string Label { get; set; } = "Donut chart";
+    [Parameter] public string EmptyText { get; set; } = "Nothing to show yet.";
+
+    const double Cx = 110, Cy = 110, Outer = 104, Inner = 66;
+
+    /// <summary>The ring segment between two angles (degrees clockwise from 12 o'clock).</summary>
+    static string Arc(double from, double to)
+    {
+        to = Math.Min(to, from + 359.99); // a full circle can't be drawn as one arc
+        var large = to - from > 180 ? 1 : 0;
+        (double X, double Y) P(double r, double deg) => (Cx + r * Math.Sin(deg * Math.PI / 180), Cy - r * Math.Cos(deg * Math.PI / 180));
+        var (a, b, c, d) = (P(Outer, from), P(Outer, to), P(Inner, to), P(Inner, from));
+        return $"M{F(a.X)},{F(a.Y)} A{Outer},{Outer} 0 {large} 1 {F(b.X)},{F(b.Y)} L{F(c.X)},{F(c.Y)} A{Inner},{Inner} 0 {large} 0 {F(d.X)},{F(d.Y)} Z";
+    }
+
+    static string Short(string s) => s.Length > 18 ? s[..17] + "…" : s;
+}

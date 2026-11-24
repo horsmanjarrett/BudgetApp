@@ -1,0 +1,200 @@
+@page "/net-worth"
+@inject IDbContextFactory<BudgetDb> DbFactory
+
+<PageTitle>Net worth</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+    <h1 class="mb-0">Net worth</h1>
+    <Segmented Options="Views()" @bind-Value="_view" @bind-Value:after="Compute" Label="Whose" />
+</div>
+<p class="text-muted small">What you own minus what you owe: bank and investment accounts, stocks, and anything you add below (house, car, loans), less credit cards and the mortgage.</p>
+
+@if (_calc is null)
+{
+    <p class="text-muted">Loading…</p>
+}
+else
+{
+    var change = _yearAgo is null ? (decimal?)null : _now.Net - _yearAgo.Net;
+    <div class="tiles">
+        <div class="tile"><div class="label">Net worth today</div><div class="value">@Fmt.Money(_now.Net)</div>
+            @if (change is { } c) { <div class="small @(c >= 0 ? "text-success" : "text-danger")">@(c >= 0 ? "▲" : "▼") @Fmt.Money(Math.Abs(c)) in the last 12 months</div> }
+        </div>
+        <div class="tile"><div class="label">Own</div><div class="value">@Fmt.Money(_now.Assets)</div></div>
+        <div class="tile"><div class="label">Owe</div><div class="value">@Fmt.Money(_now.Liabilities)</div></div>
+        @if (_now.Assets > 0)
+        {
+            <div class="tile"><div class="label">Debt to assets</div><div class="value">@((_now.Liabilities / _now.Assets).ToString("0%"))</div></div>
+        }
+    </div>
+
+    <div class="card mb-3"><div class="card-body">
+        <h2 class="h5 mb-1">Over time</h2>
+        <p class="small text-muted mb-2">Month-end values, starting when everything below has a value (add an older value for the house to see further back). Stocks use today's prices for the shares you held then, so older points are estimates.</p>
+        <LineChart Xs="_xs" Series="_series" Label="Net worth over time" />
+    </div></div>
+
+    <div class="row g-3 mb-3">
+        @foreach (var liab in new[] { false, true })
+        {
+            var items = _items.Where(i => i.IsLiability == liab).ToList();
+            <div class="col-lg-6">
+                <div class="card h-100"><div class="card-body table-responsive">
+                    <h2 class="h5">@(liab ? "What you owe" : "What you own") <span class="small text-muted fw-normal">· @Fmt.Money(items.Sum(i => i.Value))</span></h2>
+                    <table class="table table-sm mb-0">
+                        <tbody>
+                        @foreach (var g in items.GroupBy(i => i.Group))
+                        {
+                            <tr class="table-light"><td colspan="2" class="fw-semibold small">@g.Key</td><td class="text-end num fw-semibold small">@Fmt.Money(g.Sum(i => i.Value))</td></tr>
+                            @foreach (var i in g.OrderByDescending(i => i.Value))
+                            {
+                                <tr>
+                                    <td>@i.Name<div class="small text-muted">@i.Note</div></td>
+                                    <td class="small">@_people.Name(i.Owner)</td>
+                                    <td class="text-end num">@Fmt.Money(i.Value)</td>
+                                </tr>
+                            }
+                        }
+                        @if (items.Count == 0) { <tr><td class="text-muted">Nothing yet.</td></tr> }
+                        </tbody>
+                    </table>
+                </div></div>
+            </div>
+        }
+    </div>
+
+    <div class="card mb-3"><div class="card-body">
+        <h2 class="h5">House, car, loans and other things</h2>
+        <p class="small text-muted">Add things that aren't imported accounts. Update a value whenever you have a new estimate (e.g. the house assessment); older values stay for the history.</p>
+        <div class="table-responsive">
+        <table class="table table-sm align-middle">
+            <thead><tr><th>Name</th><th>Type</th><th>Whose</th><th class="text-end">Latest value</th><th>New value</th><th>as of</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var m in _manual)
+            {
+                var latest = m.Values.OrderBy(v => v.Date).LastOrDefault();
+                <tr @key="m.Id">
+                    <td>@m.Name</td>
+                    <td class="small">@(m.IsLiability ? "Debt" : "Asset")</td>
+                    <td class="small">@_people.Name(m.Owner)</td>
+                    <td class="text-end num">@Fmt.Money(latest?.Value)<div class="small text-muted">@latest?.Date.ToString("MMM d, yyyy")</div></td>
+                    <td><input type="number" step="100" class="form-control form-control-sm" style="max-width:9rem" @bind="_newValues[m.Id]" /></td>
+                    <td><input type="date" class="form-control form-control-sm" style="max-width:10rem" @bind="_newDates[m.Id]" /></td>
+                    <td class="text-nowrap">
+                        <button class="btn btn-sm btn-outline-primary" @onclick="() => AddValue(m)">Update</button>
+                        <button class="btn btn-sm btn-link text-danger" @onclick="() => Remove(m)">Remove</button>
+                    </td>
+                </tr>
+            }
+            <tr class="table-light">
+                <td><input class="form-control form-control-sm" placeholder="e.g. House" @bind="_add.Name" /></td>
+                <td>
+                    <select class="form-select form-select-sm" @bind="_add.IsLiability"><option value="@false">Asset</option><option value="@true">Debt</option></select>
+                </td>
+                <td>
+                    <select class="form-select form-select-sm" @bind="_add.Owner">
+                        @foreach (var (o, n) in _people.All) { <option value="@o">@n</option> }
+                    </select>
+                </td>
+                <td></td>
+                <td><input type="number" step="100" class="form-control form-control-sm" style="max-width:9rem" @bind="_addValue" /></td>
+                <td><input type="date" class="form-control form-control-sm" style="max-width:10rem" @bind="_addDate" /></td>
+                <td><button class="btn btn-sm btn-primary" @onclick="AddAsset">Add</button></td>
+            </tr>
+            </tbody>
+        </table>
+        </div>
+        <p class="small text-muted mb-0">To leave an imported account out (e.g. a TFSA whose holdings are on the Stocks page), untick <b>In net worth</b> on <a href="accounts">Accounts</a>.</p>
+    </div></div>
+}
+
+@code {
+    NetWorthCalculator? _calc;
+    People _people = People.Default;
+    List<ManualAsset> _manual = [];
+    string _view = "all";
+    WorthPoint _now = new(Today, 0, 0);
+    WorthPoint? _yearAgo;
+    List<WorthItem> _items = [];
+    List<DateOnly> _xs = [];
+    List<LineSeries> _series = [];
+
+    readonly Dictionary<int, decimal?> _newValues = [];
+    readonly Dictionary<int, DateOnly> _newDates = [];
+    ManualAsset _add = new();
+    decimal? _addValue;
+    DateOnly _addDate = Today;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    async Task Load()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _people = await People.LoadAsync(db);
+        _calc = await NetWorthCalculator.LoadAsync(db);
+        _manual = await db.ManualAssets.AsNoTracking().Include(a => a.Values).Where(a => !a.Archived).OrderBy(a => a.IsLiability).ThenBy(a => a.Name).ToListAsync();
+        foreach (var m in _manual) { _newValues.TryAdd(m.Id, null); _newDates[m.Id] = Today; }
+        Compute();
+    }
+
+    IEnumerable<(string, string)> Views() =>
+        [("all", "Everyone"), ("a", $"{_people.A} + joint"), ("b", $"{_people.B} + joint")];
+
+    bool InView(WorthItem i) => _view switch
+    {
+        "a" => i.Owner != Owner.PersonB,
+        "b" => i.Owner != Owner.PersonA,
+        _ => true,
+    };
+
+    void Compute()
+    {
+        if (_calc is null) return;
+        _items = _calc.ItemsOn(Today).Where(InView).ToList();
+        _now = new(Today, _items.Where(i => !i.IsLiability).Sum(i => i.Value), _items.Where(i => i.IsLiability).Sum(i => i.Value));
+        var first = _calc.FirstDate();
+        _yearAgo = first <= Today.AddYears(-1) ? _calc.PointOn(Today.AddYears(-1), InView) : null;
+
+        // Month ends from the first known date to today.
+        _xs = MonthEnds(first, Today);
+        var points = _xs.Select(d => _calc.PointOn(d, InView)).ToList();
+        _series =
+        [
+            new("Net worth", "var(--viz-balance)", points.Select(p => (decimal?)p.Net).ToList()),
+            new("Own", "var(--viz-alt2)", points.Select(p => (decimal?)p.Assets).ToList()),
+            new("Owe", "var(--viz-alt1)", points.Select(p => (decimal?)p.Liabilities).ToList()),
+        ];
+    }
+
+    async Task AddAsset()
+    {
+        if (string.IsNullOrWhiteSpace(_add.Name) || _addValue is null) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _add.Name = _add.Name.Trim();
+        _add.Values = [new ManualAssetValue { Date = _addDate, Value = _addValue.Value }];
+        db.ManualAssets.Add(_add);
+        await db.SaveChangesAsync();
+        (_add, _addValue, _addDate) = (new ManualAsset(), null, Today);
+        await Load();
+    }
+
+    async Task AddValue(ManualAsset m)
+    {
+        if (_newValues.GetValueOrDefault(m.Id) is not { } value) return;
+        var date = _newDates[m.Id];
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var existing = await db.ManualAssetValues.FirstOrDefaultAsync(v => v.ManualAssetId == m.Id && v.Date == date);
+        if (existing is null) db.ManualAssetValues.Add(new ManualAssetValue { ManualAssetId = m.Id, Date = date, Value = value });
+        else existing.Value = value;
+        await db.SaveChangesAsync();
+        _newValues[m.Id] = null;
+        await Load();
+    }
+
+    async Task Remove(ManualAsset m)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        await db.ManualAssets.Where(a => a.Id == m.Id).ExecuteDeleteAsync();
+        await Load();
+    }
+}

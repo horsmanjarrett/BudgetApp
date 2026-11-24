@@ -1,0 +1,101 @@
+@using static BudgetApp.Components.Charts.ChartMath
+
+@* One stacked bar per period (e.g. month), split into parts (e.g. PUC, Enbridge, hot water rental), with each bar's
+   total on top. The legend gives each part's total and share of the whole range; hover a bar for its breakdown. *@
+
+@if (Data.Bars.Count == 0 || Data.Total <= 0)
+{
+    <p class="text-muted mb-0">No spending in these categories for this range.</p>
+}
+else
+{
+    <div class="viz-legend stack-legend">
+        @for (var p = 0; p < Data.Parts.Count; p++)
+        {
+            var part = Data.Parts[p];
+            <span><i class="sw" style="background:@Colors[p]"></i>@part.Name <b class="num">@part.Share.ToString("0%")</b> <span class="text-muted num">@Fmt.Money(part.Total)</span></span>
+        }
+    </div>
+    <svg class="viz" viewBox="0 0 @W @H" role="img" aria-label="@AriaLabel">
+        @foreach (var t in _ticks)
+        {
+            <g>
+                <line class="@(t == 0 ? "zero" : "grid")" x1="@L" x2="@(W - R)" y1="@F(Y(t))" y2="@F(Y(t))" />
+                <text class="axis" x="@(L - 8)" y="@F(Y(t) + 4)" text-anchor="end">@ShortMoney(t)</text>
+            </g>
+        }
+        @for (var i = 0; i < Data.Bars.Count; i++)
+        {
+            var bar = Data.Bars[i];
+            var x = X(i);
+            var bw = Math.Min(48, Step * 0.62);
+            var running = 0.0;
+            for (var p = 0; p < bar.Amounts.Count; p++)
+            {
+                var v = (double)bar.Amounts[p];
+                if (v <= 0) continue;
+                var y = Y(running + v);
+                var h = Math.Max(0.5, Y(running) - y);
+                running += v;
+                <rect class="bar" x="@F(x - bw / 2)" y="@F(y)" width="@F(bw)" height="@F(h)" fill="@Colors[p]" />
+            }
+            if (bar.Total > 0 && (Data.Bars.Count <= 14 || i == Data.Bars.Count - 1 || i % (int)Math.Ceiling(Data.Bars.Count / 14.0) == 0))
+            {
+                <g><text class="note" x="@F(x)" y="@F(Y(running) - 6)" text-anchor="middle">@ShortMoney((double)bar.Total)</text></g>
+            }
+            if (Data.Bars.Count <= 16 || i % (int)Math.Ceiling(Data.Bars.Count / 16.0) == 0)
+            {
+                <g><text class="axis" x="@F(x)" y="@(H - 6)" text-anchor="middle">@ShortLabel(bar, i)</text></g>
+            }
+        }
+
+        @for (var i = 0; i < Data.Bars.Count; i++)
+        {
+            var bar = Data.Bars[i];
+            var x = X(i);
+            <g class="hit" data-tip="@Tip(bar.Period.Label, TipRows(bar))">
+                <rect x="@F(x - Step / 2)" y="@T" width="@F(Step)" height="@(Bottom - T)" fill="transparent" />
+                <rect class="guide-band" x="@F(x - Step / 2)" y="@T" width="@F(Step)" height="@(Bottom - T)" />
+            </g>
+        }
+    </svg>
+}
+
+@code {
+    [Parameter, EditorRequired] public Breakdown Data { get; set; } = new([], []);
+    /// <summary>A colour per part, in the same order as Data.Parts.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<string> Colors { get; set; } = [];
+    [Parameter] public string AriaLabel { get; set; } = "Spending by month";
+    /// <summary>Bars are years (label "2026") rather than months.</summary>
+    [Parameter] public bool Yearly { get; set; }
+
+    const int W = 1000, H = 300, L = 64, R = 16, T = 24;
+    const double Bottom = 270;
+    List<double> _ticks = [0, 1];
+
+    double Step => (W - L - R) / (double)Math.Max(1, Data.Bars.Count);
+    double X(int i) => L + (i + 0.5) * Step;
+    double Y(double v) => Bottom - (v - _ticks[0]) / (_ticks[^1] - _ticks[0]) * (Bottom - T - 12);
+
+    string ShortLabel(BreakdownBar b, int i) => Yearly ? b.Period.Start.Year.ToString()
+        : b.Period.Start.ToString(b.Period.Start.Month == 1 || i == 0 ? "MMM yy" : "MMM");
+
+    List<(string, string)> TipRows(BreakdownBar b)
+    {
+        var rows = new List<(string, string)>();
+        for (var p = 0; p < Data.Parts.Count; p++)
+            if (b.Amounts[p] > 0)
+            {
+                var name = Data.Parts[p].Name;
+                rows.Add(($"{(name.Length > 22 ? name[..21] + "…" : name)} · {b.Amounts[p] / b.Total:0%}", Fmt.Money(b.Amounts[p])));
+            }
+        rows.Add(("Total", Fmt.Money(b.Total)));
+        return rows;
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (Data.Bars.Count == 0) return;
+        _ticks = NiceTicks(0, Math.Max(1, (double)Data.Bars.Max(b => b.Total)), 5);
+    }
+}

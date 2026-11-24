@@ -1,0 +1,150 @@
+@page "/"
+@inject IDbContextFactory<BudgetDb> DbFactory
+
+<PageTitle>Dashboard</PageTitle>
+
+<h1 class="mb-3">@_from.ToString("MMMM yyyy")</h1>
+
+@if (_rows is null)
+{
+    <p class="text-muted">Loading…</p>
+}
+else
+{
+    @if (_alerts.Count > 0)
+    {
+        <div class="card mb-3 budget-alerts"><div class="card-body">
+            <div class="d-flex justify-content-between align-items-baseline">
+                <h2 class="h5 mb-2">Budgets to watch</h2>
+                <a href="budgets" class="small">All budgets →</a>
+            </div>
+            @foreach (var l in _alerts)
+            {
+                <BudgetBar Line="l" Color="@_colors.GetValueOrDefault(l.CategoryId)" />
+            }
+        </div></div>
+    }
+    @if (!_hasAny)
+    {
+        <div class="alert alert-info">No transactions yet. <a href="import">Import your RBC statements</a> to get started.</div>
+    }
+    @if (_review > 0)
+    {
+        <div class="alert alert-warning">
+            <b>@_review</b> transaction(s) need a category check. <a href="transactions?review=true">Review them</a>
+        </div>
+    }
+
+    <div class="tiles">
+        <div class="tile"><div class="label">Income</div><div class="value text-success">@Fmt.Money(_in)</div></div>
+        <div class="tile"><div class="label" title="Income minus spending (VISA purchases included) minus what you saved">@(_in - _out - _saved >= 0 ? "Unspent" : "Overspent")</div>
+            <div class="value @Fmt.NetCss(_in - _out - _saved)">@Fmt.Money(_in - _out - _saved)</div><div class="small text-muted">after @Fmt.Money(_out) spent</div></div>
+        <div class="tile"><div class="label">Saved</div><div class="value">@Fmt.Money(_saved)</div><div class="small text-muted">into savings, TFSA and RRSP</div></div>
+        @if (_owed > 0)
+        {
+            <div class="tile tile-warn"><div class="label">Owed to you</div><div class="value">@Fmt.Money(_owed)</div><div class="small"><a href="reimbursements">Expenses to be paid back</a></div></div>
+        }
+        @if (_low is { } low)
+        {
+            <div class="tile @(low.Typical.Amount < 0 ? "tile-warn" : "")">
+                <div class="label">Lowest before payday @low.Payday.ToString("MMM d")</div>
+                <div class="value @(low.Certain.Amount < 0 ? "text-danger" : "")" title="Confirmed bills, pay and subscriptions only">@Fmt.Money(low.Certain.Amount)</div>
+                <div class="sub">certain · @LowDay(low.Certain.Date)</div>
+                <div class="sub" title="Plus everyday spending at your recent monthly average">
+                    <b class="@(low.Typical.Amount < 0 ? "text-danger" : "")">@Fmt.Money(low.Typical.Amount)</b> with usual spending · @LowDay(low.Typical.Date)
+                </div>
+                @if (low.ConfirmedCount == 0)
+                {
+                    <div class="sub"><a href="bills">Confirm bills</a> to forecast</div>
+                }
+                else if (!low.HasKnownBalance)
+                {
+                    <div class="sub"><a href="accounts">Set a known balance</a> for accuracy</div>
+                }
+            </div>
+        }
+    </div>
+
+    <div class="card"><div class="card-body">
+        <h2 class="h5 mb-1">Where this month's money went</h2>
+        <p class="small text-muted mb-2">
+            @if (_in > _out)
+            {
+                <span>Spending by category out of @Fmt.Money(_in) of income; <b>Unspent</b> is what's left.</span>
+            }
+            else if (_in > 0)
+            {
+                <span class="text-danger">Spending is @Fmt.Money(_out - _in) more than this month's income, so nothing is unspent.</span>
+            }
+            else
+            {
+                <span>No income recorded yet this month.</span>
+            }
+        </p>
+        <DonutChart Slices="_slices" CenterTitle="@(_in > _out ? "Unspent" : "Spent")" CenterValue="@Fmt.Money(_in > _out ? _in - _out : _out)"
+                    Label="This month's spending by category" EmptyText="No spending or income recorded this month." />
+        <a href="reports" class="small">Open full reports →</a>
+    </div></div>
+}
+
+@code {
+    DateOnly _from = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    List<TxRow>? _rows;
+    decimal _in, _out, _saved, _owed;
+    int _review;
+    bool _hasAny;
+    List<DonutChart.Slice> _slices = [];
+
+    Dictionary<int, string> _colors = [];
+
+    /// <summary>Slices beyond this many fold into Other, so the donut stays readable.</summary>
+    const int MaxSlices = 7;
+    List<BudgetLine> _alerts = [];
+    PaydayLow? _low;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // The parts don't depend on each other, so each gets its own connection and they load at the same time.
+        var owed = WithDb(Reimbursements.TotalOwedAsync);
+        var low = WithDb(async db => await db.Transactions.AnyAsync() ? await PaydayLow.LoadAsync(db, Today) : null);
+        var budgets = WithDb(db => Budgets.CurrentAsync(db, Today));
+        var colors = WithDb(CategoryColors.LoadAsync);
+
+        await using (var db = await DbFactory.CreateDbContextAsync())
+        {
+            var accounts = await db.Accounts.AsNoTracking().ToDictionaryAsync(a => a.Id);
+            // Every account, so card purchases count the day they're made and card payments don't count again.
+            _rows = Reporting.CountCardPurchases(await Reporting.LoadRowsAsync(db, _from, _from.AddMonths(1).AddDays(-1)),
+                accounts.Values.Any(a => a.Role == AccountRole.CreditCard));
+            _review = await db.Transactions.CountAsync(t => t.NeedsReview);
+            _hasAny = await db.Transactions.AnyAsync();
+            _saved = Reporting.ToSavings(_rows, accounts);
+        }
+        _in = Reporting.MoneyIn(_rows);
+        _out = Reporting.MoneyOut(_rows);
+        _owed = await owed;
+        _low = await low;
+        // Over budget first, then close; on-track budgets stay on the Budgets page.
+        _alerts = (await budgets).Where(l => l.Status != BudgetStatus.OnTrack).ToList();
+        _colors = await colors;
+        _slices = Slices(Reporting.SpendingRanked(_rows, byMerchant: false), _in, _colors);
+    }
+
+    async Task<T> WithDb<T>(Func<BudgetDb, Task<T>> load)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        return await load(db);
+    }
+
+    /// <summary>Top categories in their own colours, then Other, then Unspent (income left over) when there is any.</summary>
+    static List<DonutChart.Slice> Slices(List<Ranked> spending, decimal income, IReadOnlyDictionary<int, string> colors)
+    {
+        var top = spending.Take(MaxSlices).Select(c => new DonutChart.Slice(c.Name, c.Amount, CategoryColors.ForKey(colors, c.Key) ?? CategoryColors.Uncategorized)).ToList();
+        if (spending.Skip(MaxSlices).Sum(c => c.Amount) is var rest and > 0) top.Add(new("Other", rest, "var(--viz-other)"));
+        var unspent = income - spending.Sum(c => c.Amount);
+        if (unspent > 0) top.Add(new("Unspent", unspent, "var(--viz-unspent)"));
+        return top;
+    }
+
+    static string LowDay(DateOnly d) => d == Today ? "today" : d.ToString("ddd MMM d");
+}

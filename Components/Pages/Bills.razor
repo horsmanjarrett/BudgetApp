@@ -1,0 +1,253 @@
+@page "/bills"
+@inject IDbContextFactory<BudgetDb> DbFactory
+
+<PageTitle>Bills &amp; recurring</PageTitle>
+
+<h1>Bills &amp; recurring</h1>
+
+@if (_items is null)
+{
+    <p class="text-muted">Loading…</p>
+}
+else
+{
+    <p class="text-muted small">
+        Paycheques, bills and subscriptions that repeat on a regular schedule, found in your imported history.
+        <b>Confirm</b> the ones that are real; only confirmed items feed the balance forecast on Reports and the Dashboard.
+        Editing an amount or schedule keeps your version when history is re-scanned.
+    </p>
+
+    @if (_message is not null) { <div class="alert alert-success py-2">@_message</div> }
+
+    <div class="tiles">
+        <div class="tile"><div class="label">Recurring income / month</div><div class="value text-success">@Fmt.Money(PerMonth(true))</div></div>
+        <div class="tile"><div class="label">Recurring bills / month</div><div class="value">@Fmt.Money(-PerMonth(false))</div></div>
+        <div class="tile"><div class="label">Bills due next 30 days</div><div class="value">@Fmt.Money(-DueNext30())</div></div>
+        <div class="tile @(_alerts.Count > 0 ? "tile-warn" : "")"><div class="label">Need a look</div><div class="value">@_alerts.Count</div></div>
+    </div>
+
+    @if (_alerts.Count > 0)
+    {
+        <div class="card mb-3 alerts-card"><div class="card-body">
+            <h2 class="h5">Need a look</h2>
+            <ul class="mb-0 recurring-alerts">
+                @foreach (var (r, text, missed) in _alerts)
+                {
+                    <li><span class="badge @(missed ? "text-bg-danger" : "text-bg-warning")">@(missed ? "Missed" : "Price change")</span> <b>@r.Name</b> @text</li>
+                }
+            </ul>
+        </div></div>
+    }
+
+    <div class="d-flex gap-2 align-items-center mb-2">
+        <button class="btn btn-sm btn-outline-primary" disabled="@_busy" @onclick="Rescan">Re-scan history</button>
+        <span class="small text-muted">Runs automatically after each import.</span>
+    </div>
+
+    @RenderSection("Confirmed", "Expected next, earliest first.", _items.Where(r => r.Status == RecurringStatus.Confirmed).ToList(), false)
+    @RenderSection("Suggested", "Found in your history but not confirmed yet.", _items.Where(r => r.Status == RecurringStatus.Suggested).ToList(), true)
+
+    var dismissed = _items.Where(r => r.Status == RecurringStatus.Dismissed).OrderBy(r => r.Name).ToList();
+    @if (dismissed.Count > 0)
+    {
+        <details class="card mb-3"><summary class="card-body py-2 fw-semibold">Dismissed (@dismissed.Count)</summary>
+            <div class="card-body pt-0">
+                <Paged Items="dismissed" Context="shown">
+                <table class="table table-sm align-middle mb-0">
+                    <tbody>
+                    @foreach (var r in shown)
+                    {
+                        <tr><td>@r.Name <span class="small text-muted">@r.Account.Name</span></td><td>@Recurring.Label(r.Cadence)</td>
+                            <td class="text-end num">@Fmt.Money(r.Amount)</td>
+                            <td class="text-end"><button class="btn btn-sm btn-link" @onclick="() => SetStatus(r, RecurringStatus.Suggested)">Restore</button></td></tr>
+                    }
+                    </tbody>
+                </table>
+                </Paged>
+            </div>
+        </details>
+    }
+}
+
+@code {
+    List<RecurringItem>? _items;
+    Dictionary<int, RecurringOutlook> _outlook = [];
+    List<(RecurringItem Item, string Text, bool Missed)> _alerts = [];
+    int? _editing;
+    string _editName = "";
+    decimal _editAmount;
+    RecurrenceCadence _editCadence;
+    DateOnly _editNext;
+    int? _editSecond;
+    string? _message;
+    bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        await Recurring.RefreshAsync(db, Today);
+        await Load(db);
+    }
+
+    async Task Load(BudgetDb db)
+    {
+        _items = await db.RecurringItems.AsNoTracking().Include(r => r.Account).Include(r => r.Category).ToListAsync();
+        _outlook = _items.ToDictionary(r => r.Id, r => Recurring.Outlook(r, Today));
+        _alerts = [];
+        foreach (var r in _items.Where(r => r.Status != RecurringStatus.Dismissed).OrderBy(r => r.Name))
+        {
+            var o = _outlook[r.Id];
+            if (o.Missed is { } m && r.Status == RecurringStatus.Confirmed)
+                _alerts.Add((r, $"was expected {m:ddd MMM d} ({Fmt.Money(Math.Abs(r.Amount))}) but hasn't shown up. Last seen {r.LastSeen:MMM d}.", true));
+            if (o.PriceChanged)
+                _alerts.Add((r, $"went from {Fmt.Money(Math.Abs(r.PreviousAmount!.Value))} to {Fmt.Money(Math.Abs(r.LastAmount))} on {r.LastSeen:MMM d}" +
+                    (r.UserEdited && r.Amount != r.LastAmount ? $"; you expect {Fmt.Money(Math.Abs(r.Amount))}." : "."), false));
+        }
+    }
+
+    RenderFragment RenderSection(string title, string hint, List<RecurringItem> rows, bool suggested) => __builder =>
+    {
+        <div class="card mb-3"><div class="card-body table-responsive">
+            <div class="d-flex justify-content-between align-items-start">
+                <div><h2 class="h5 mb-1">@title <span class="small text-muted fw-normal">· @rows.Count</span></h2><p class="small text-muted mb-2">@hint</p></div>
+                @if (suggested && rows.Count > 0)
+                {
+                    <button class="btn btn-sm btn-primary" @onclick="ConfirmAll">Confirm all</button>
+                }
+            </div>
+            @if (rows.Count == 0)
+            {
+                <p class="text-muted mb-0">@(suggested ? "Nothing new. Import more history to find more." : "None confirmed yet. Confirm suggestions below.")</p>
+            }
+            else
+            {
+                <Paged Items="rows.OrderBy(r => _outlook[r.Id].Next).ThenBy(r => r.Name).ToList()" Context="shown">
+                <table class="table table-sm align-middle mb-0 recurring">
+                    <thead><tr><th>Name</th><th>Schedule</th><th>Next expected</th><th class="text-end">Amount</th><th>Last seen</th><th></th></tr></thead>
+                    <tbody>
+                    @foreach (var r in shown)
+                    {
+                        var o = _outlook[r.Id];
+                        @if (_editing == r.Id)
+                        {
+                            <tr @key="r.Id" class="editing">
+                                <td><input class="form-control form-control-sm" @bind="_editName" /></td>
+                                <td>
+                                    <select class="form-select form-select-sm" @bind="_editCadence">
+                                        @foreach (var c in Enum.GetValues<RecurrenceCadence>()) { <option value="@c">@Recurring.Label(c)</option> }
+                                    </select>
+                                    @if (_editCadence == RecurrenceCadence.SemiMonthly)
+                                    {
+                                        <label class="small text-muted d-block mt-1">and on day <input type="number" min="1" max="31" class="form-control form-control-sm d-inline-block" style="width:4.5rem" @bind="_editSecond" /></label>
+                                    }
+                                </td>
+                                <td><input type="date" class="form-control form-control-sm" @bind="_editNext" /></td>
+                                <td><div class="input-group input-group-sm"><span class="input-group-text">@(r.MoneyIn ? "+" : "−")$</span>
+                                    <input type="number" step="0.01" min="0" class="form-control text-end" style="width:6.5rem" @bind="_editAmount" /></div></td>
+                                <td></td>
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm btn-primary" @onclick="() => SaveEdit(r)">Save</button>
+                                    <button class="btn btn-sm btn-link" @onclick="() => _editing = null">Cancel</button>
+                                </td>
+                            </tr>
+                        }
+                        else
+                        {
+                            <tr @key="r.Id">
+                                <td>
+                                    <div class="fw-semibold">@r.Name</div>
+                                    <div class="small text-muted">@r.Account.Name@(r.Category is { } c ? $" · {c.Name}" : "")</div>
+                                </td>
+                                <td class="text-nowrap">@Recurring.Label(r.Cadence) <span class="small text-muted d-block">@r.Occurrences times@(r.UserEdited ? " · edited" : "")</span></td>
+                                <td class="text-nowrap">
+                                    @o.Next.ToString("ddd MMM d")
+                                    @if (o.Next <= Today) { <span class="badge text-bg-light border">due</span> }
+                                    @if (o.Missed is { } m) { <span class="badge text-bg-danger" title="Expected @m.ToString("MMM d") but not seen">missed @m.ToString("MMM d")</span> }
+                                </td>
+                                <td class="text-end num text-nowrap @(r.MoneyIn ? "text-success" : "")">
+                                    @(r.Variable ? "≈ " : "")@Fmt.Money(r.Amount)
+                                    @if (o.PriceChanged) { <span class="badge text-bg-warning d-block mt-1" title="Previous charge @Fmt.Money(r.PreviousAmount)">was @Fmt.Money(Math.Abs(r.PreviousAmount!.Value))</span> }
+                                </td>
+                                <td class="small text-nowrap">@r.LastSeen.ToString("MMM d, yyyy")<span class="text-muted d-block num">@Fmt.Money(r.LastAmount)</span></td>
+                                <td class="text-end text-nowrap">
+                                    @if (suggested)
+                                    {
+                                        <button class="btn btn-sm btn-primary" @onclick="() => SetStatus(r, RecurringStatus.Confirmed)">Confirm</button>
+                                    }
+                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => StartEdit(r)">Edit</button>
+                                    <button class="btn btn-sm btn-link text-secondary" @onclick="() => SetStatus(r, RecurringStatus.Dismissed)">Dismiss</button>
+                                </td>
+                            </tr>
+                        }
+                    }
+                    </tbody>
+                </table>
+                </Paged>
+            }
+        </div></div>
+    };
+
+    decimal PerMonth(bool moneyIn) => _items!.Where(r => r.Status == RecurringStatus.Confirmed && r.MoneyIn == moneyIn).Sum(Recurring.PerMonth);
+
+    decimal DueNext30() => _items!.Where(r => r.Status == RecurringStatus.Confirmed && !r.MoneyIn)
+        .Sum(r => Recurring.DueDates(r, _outlook[r.Id].Next, Today.AddDays(30)).Count() * r.Amount);
+
+    void StartEdit(RecurringItem r)
+    {
+        _editing = r.Id;
+        _editName = r.Name;
+        _editAmount = Math.Abs(r.Amount);
+        _editCadence = r.Cadence;
+        _editNext = _outlook[r.Id].Next;
+        _editSecond = r.SecondDay ?? (_editNext.Day <= 15 ? Math.Min(31, _editNext.Day + 15) : _editNext.Day - 15);
+    }
+
+    async Task SaveEdit(RecurringItem r)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var row = await db.RecurringItems.FindAsync(r.Id);
+        if (row is null) return;
+        row.Name = string.IsNullOrWhiteSpace(_editName) ? row.Name : _editName.Trim();
+        row.Amount = (row.MoneyIn ? 1 : -1) * Math.Abs(_editAmount);
+        row.Cadence = _editCadence;
+        // Later due dates step from the date you enter.
+        row.AnchorDate = _editNext;
+        row.SecondDay = _editCadence == RecurrenceCadence.SemiMonthly ? Math.Clamp(_editSecond ?? 15, 1, 31) : null;
+        row.Variable = false;
+        row.UserEdited = true;
+        await db.SaveChangesAsync();
+        _editing = null;
+        _message = $"Saved {row.Name}.";
+        await Load(db);
+    }
+
+    async Task SetStatus(RecurringItem r, RecurringStatus status)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var row = await db.RecurringItems.FindAsync(r.Id);
+        if (row is null) return;
+        row.Status = status;
+        await db.SaveChangesAsync();
+        _message = null;
+        await Load(db);
+    }
+
+    async Task ConfirmAll()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var n = await db.RecurringItems.Where(r => r.Status == RecurringStatus.Suggested)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, RecurringStatus.Confirmed));
+        _message = $"Confirmed {n} item(s).";
+        await Load(db);
+    }
+
+    async Task Rescan()
+    {
+        _busy = true;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var added = await Recurring.RefreshAsync(db, Today);
+        _message = added == 0 ? "No new recurring items found." : $"Found {added} new recurring item(s).";
+        await Load(db);
+        _busy = false;
+    }
+}

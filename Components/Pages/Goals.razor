@@ -1,0 +1,206 @@
+@page "/goals"
+@inject IDbContextFactory<BudgetDb> DbFactory
+
+<PageTitle>Savings goals</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+    <h1 class="mb-0">Savings goals</h1>
+    @if (_edit is null) { <button class="btn btn-primary btn-sm" @onclick="New">+ New goal</button> }
+</div>
+<p class="text-muted small">An emergency fund, a vacation, a new car. Progress comes from an account's balance, from money moved into a category (e.g. everything categorized <i>Savings</i>), or an amount you type.</p>
+
+@if (_edit is not null)
+{
+    <div class="card mb-3"><div class="card-body">
+        <h2 class="h5">@(_edit.Id == 0 ? "New goal" : "Edit goal")</h2>
+        <div class="row g-3">
+            <div class="col-md-4"><label class="form-label small">Name</label><input class="form-control" placeholder="Emergency fund" @bind="_edit.Name" /></div>
+            <div class="col-md-2"><label class="form-label small">Target</label><input type="number" step="100" class="form-control" @bind="_edit.Target" /></div>
+            <div class="col-md-3"><label class="form-label small">By <span class="text-muted">(optional)</span></label><input type="date" class="form-control" @bind="_edit.TargetDate" /></div>
+            <div class="col-md-3">
+                <label class="form-label small">Whose</label>
+                <select class="form-select" @bind="_edit.Owner">
+                    @foreach (var (o, n) in _people.All) { <option value="@o">@n</option> }
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small">Track progress from</label>
+                <select class="form-select" @bind="_edit.Source">
+                    <option value="@GoalSource.Category">Money moved into a category</option>
+                    <option value="@GoalSource.Account">An account's balance</option>
+                    <option value="@GoalSource.Manual">An amount I type</option>
+                </select>
+            </div>
+            @if (_edit.Source == GoalSource.Account)
+            {
+                <div class="col-md-4">
+                    <label class="form-label small">Account</label>
+                    <select class="form-select" @bind="_edit.AccountId">
+                        <option value="">— pick —</option>
+                        @foreach (var a in _accounts.Values.OrderBy(a => a.Name)) { <option value="@a.Id">@a.Name</option> }
+                    </select>
+                    <div class="form-text">Set a known balance for it on Accounts so this is accurate.</div>
+                </div>
+            }
+            @if (_edit.Source == GoalSource.Category)
+            {
+                <div class="col-md-4">
+                    <label class="form-label small">Category</label>
+                    <select class="form-select" @bind="_edit.CategoryId">
+                        <option value="">— pick —</option>
+                        @foreach (var c in _cats) { <option value="@c.Id">@c.Name</option> }
+                    </select>
+                </div>
+                <div class="col-md-2"><label class="form-label small">Counting from</label><input type="date" class="form-control" @bind="_edit.StartDate" /></div>
+            }
+            @if (_edit.Source != GoalSource.Account)
+            {
+                <div class="col-md-2">
+                    <label class="form-label small">@(_edit.Source == GoalSource.Manual ? "Saved so far" : "Already saved before that")</label>
+                    <input type="number" step="100" class="form-control" @bind="_edit.ManualAmount" />
+                </div>
+            }
+        </div>
+        @if (_error is not null) { <div class="alert alert-danger py-2 mt-3 mb-0">@_error</div> }
+        <div class="mt-3 d-flex gap-2">
+            <button class="btn btn-primary" @onclick="Save">Save</button>
+            <button class="btn btn-link" @onclick="() => _edit = null">Cancel</button>
+            @if (_edit.Id != 0)
+            {
+                <span class="flex-grow-1"></span>
+                <button class="btn btn-link text-danger" @onclick="Delete">Delete goal</button>
+            }
+        </div>
+    </div></div>
+}
+
+@if (_progress.Count == 0 && _edit is null)
+{
+    <div class="alert alert-info">No goals yet. Click <b>New goal</b> to add one.</div>
+}
+
+<div class="goal-grid">
+    @foreach (var p in _progress)
+    {
+        var g = p.Goal;
+        <div class="card goal @StatusClass(p.Status)"><div class="card-body">
+            <div class="d-flex justify-content-between align-items-start">
+                <div>
+                    <h2 class="h5 mb-0">@g.Name</h2>
+                    <div class="small text-muted">@_people.Name(g.Owner) · @SourceLabel(g)</div>
+                </div>
+                <button class="btn btn-sm btn-link" @onclick="() => Edit(g)">Edit</button>
+            </div>
+            <div class="d-flex align-items-baseline gap-2 mt-2">
+                <span class="goal-amount">@Fmt.Money(p.Saved)</span><span class="text-muted">of @Fmt.Money(g.Target)</span>
+            </div>
+            <div class="goal-track" role="progressbar" aria-valuenow="@((int)(p.Fraction * 100))" aria-valuemin="0" aria-valuemax="100">
+                <div class="goal-fill" style="width:@ChartMath.F(p.Fraction * 100)%"></div>
+            </div>
+            <div class="d-flex justify-content-between small mt-1">
+                <span>@p.Fraction.ToString("0%")</span>
+                <span class="fw-semibold">@StatusText(p)</span>
+            </div>
+            <ul class="small text-muted mt-2 mb-0 ps-3">
+                @if (p.Remaining > 0) { <li>@Fmt.Money(p.Remaining) to go</li> }
+                @if (g.Source != GoalSource.Manual) { <li>Saving about @Fmt.Money(p.PerMonthLately) a month lately</li> }
+                @if (p.NeededPerMonth is { } need)
+                {
+                    <li>Need @Fmt.Money(need) a month (@Fmt.Money(Math.Round(need * 12 / 26, 2)) per 2-week pay) to reach it by @g.TargetDate!.Value.ToString("MMM d, yyyy")</li>
+                }
+                @if (p.ProjectedDate is { } pd && p.Remaining > 0) { <li>At this pace: @pd.ToString("MMM yyyy")</li> }
+            </ul>
+        </div></div>
+    }
+</div>
+
+@code {
+    List<GoalProgress> _progress = [];
+    Dictionary<int, Account> _accounts = [];
+    List<Category> _cats = [];
+    People _people = People.Default;
+    SavingsGoal? _edit;
+    string? _error;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    async Task Load()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _people = await People.LoadAsync(db);
+        _accounts = await db.Accounts.AsNoTracking().ToDictionaryAsync(a => a.Id);
+        _cats = await db.Categories.AsNoTracking().OrderByDescending(c => c.Kind == CategoryKind.Savings).ThenBy(c => c.Name).ToListAsync();
+        var rows = await Reporting.LoadRowsAsync(db, null, null);
+        var goals = await db.SavingsGoals.AsNoTracking().Where(g => !g.Archived).OrderBy(g => g.TargetDate ?? DateOnly.MaxValue).ToListAsync();
+        _progress = goals.Select(g => Planning.Progress(g, rows, _accounts)).ToList();
+    }
+
+    void New()
+    {
+        _error = null;
+        _edit = new SavingsGoal
+        {
+            StartDate = Today, Source = GoalSource.Category,
+            CategoryId = _cats.FirstOrDefault(c => c.Role == CategoryRole.Savings)?.Id,
+        };
+    }
+
+    void Edit(SavingsGoal g)
+    {
+        _error = null;
+        _edit = new SavingsGoal
+        {
+            Id = g.Id, Name = g.Name, Target = g.Target, StartDate = g.StartDate, TargetDate = g.TargetDate, Source = g.Source,
+            AccountId = g.AccountId, CategoryId = g.CategoryId, ManualAmount = g.ManualAmount, Owner = g.Owner,
+        };
+    }
+
+    async Task Save()
+    {
+        var e = _edit!;
+        _error = e switch
+        {
+            { Name.Length: 0 } => "Give the goal a name.",
+            { Target: <= 0 } => "Enter a target amount.",
+            { Source: GoalSource.Account, AccountId: null } => "Pick the account.",
+            { Source: GoalSource.Category, CategoryId: null } => "Pick the category.",
+            _ => null,
+        };
+        if (_error is not null) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        if (e.Id == 0) db.SavingsGoals.Add(e); else db.SavingsGoals.Update(e);
+        await db.SaveChangesAsync();
+        _edit = null;
+        await Load();
+    }
+
+    async Task Delete()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        await db.SavingsGoals.Where(g => g.Id == _edit!.Id).ExecuteDeleteAsync();
+        _edit = null;
+        await Load();
+    }
+
+    string SourceLabel(SavingsGoal g) => g.Source switch
+    {
+        GoalSource.Account => "balance of " + (_accounts.GetValueOrDefault(g.AccountId ?? 0)?.Name ?? "?"),
+        GoalSource.Category => "money moved to " + (_cats.FirstOrDefault(c => c.Id == g.CategoryId)?.Name ?? "?") + $" since {g.StartDate:MMM d, yyyy}",
+        _ => "entered by hand",
+    };
+
+    static string StatusText(GoalProgress p) => p.Status switch
+    {
+        GoalStatus.Done => "✓ Reached",
+        GoalStatus.OnTrack => "▲ On track",
+        GoalStatus.Behind => "▼ Behind",
+        _ => "No date set",
+    };
+
+    static string StatusClass(GoalStatus s) => s switch
+    {
+        GoalStatus.Done or GoalStatus.OnTrack => "good",
+        GoalStatus.Behind => "behind",
+        _ => "",
+    };
+}

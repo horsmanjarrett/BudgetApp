@@ -1,0 +1,93 @@
+@inject PriceService Prices
+@* What's been invested (buys less sells) against what it was worth, month by month, overall or per account. *@
+
+<div class="card mb-3"><div class="card-body">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+        <div>
+            <h2 class="h5 mb-1">Portfolio value vs. money put in</h2>
+            <p class="small text-muted mb-2">
+                <b>Money put in</b> is what your buys cost (with fees) less what sells brought back. <b>Value</b> is the shares held at
+                each month's closing price (from Yahoo Finance). The gap between them is your gain or loss.
+                @if (Data.Trades.Any(t => t.Currency != "CAD")) { <span>US holdings are added at their US-dollar prices, without converting.</span> }
+            </p>
+        </div>
+        @if (_accounts.Count > 1)
+        {
+            <select class="form-select form-select-sm w-auto" value="@_account" @onchange="e => SetAccount(e.Value as string)" aria-label="Account">
+                <option value="">All accounts</option>
+                @foreach (var a in _accounts) { <option value="@a">@a</option> }
+            </select>
+        }
+    </div>
+    @if (Data.Trades.Count == 0)
+    {
+        <p class="text-muted mb-0">No trades yet. Record or import them on <a href="stocks">Stocks</a>.</p>
+    }
+    else if (_loading)
+    {
+        <p class="text-muted mb-0">Getting price history…</p>
+    }
+    else
+    {
+        @if (_missing.Count > 0) { <p class="small text-warning-emphasis mb-2">No price history for @string.Join(", ", _missing); those use the last trade price.</p> }
+        @if (_points.Count > 0)
+        {
+            var now = _points[^1];
+            <p class="summary-main mb-2">
+                You've put in <b>@Fmt.Money(now.PutIn)</b>; it's worth <b>@Fmt.Money(now.Value)</b>,
+                <b class="@(now.Value >= now.PutIn ? "amt-good" : "amt-bad")">@(now.Value >= now.PutIn ? "up" : "down") @Fmt.Money(Math.Abs(now.Value - now.PutIn))</b>@(now.PutIn > 0 ? $" ({(now.Value - now.PutIn) / now.PutIn:+0.0%;-0.0%})" : "").
+            </p>
+        }
+        <LineChart Xs="_points.Select(p => p.Date).ToList()" Series="_series" Label="Portfolio value and money put in" />
+    }
+</div></div>
+
+@code {
+    [Parameter, EditorRequired] public HistoryData Data { get; set; } = default!;
+
+    List<string> _accounts = [];
+    string _account = "";
+    bool _loading = true;
+    readonly Dictionary<string, Dictionary<(int Year, int Month), decimal>> _closes = [];
+    List<string> _missing = [];
+    List<PortfolioPoint> _points = [];
+    List<LineSeries> _series = [];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _accounts = Data.Trades.Select(t => t.Account).Where(a => !string.IsNullOrWhiteSpace(a)).Select(a => a!).Distinct().Order().ToList();
+        if (Data.Trades.Count == 0) return;
+        var symbols = Data.Trades.Select(t => t.Symbol).Distinct().ToList();
+        var fetched = await Task.WhenAll(symbols.Select(s => Prices.MonthlyClosesAsync(s)));
+        for (var i = 0; i < symbols.Count; i++) _closes[symbols[i]] = fetched[i];
+        _missing = symbols.Where(s => _closes[s].Count == 0).ToList();
+        _loading = false;
+        Compute();
+    }
+
+    void SetAccount(string? a)
+    {
+        _account = a ?? "";
+        Compute();
+    }
+
+    void Compute()
+    {
+        var trades = Data.Trades.Where(t => _account == "" || t.Account == _account).ToList();
+        if (trades.Count == 0) { (_points, _series) = ([], []); return; }
+        var first = trades.Min(t => t.TradeDate);
+        var dates = new List<DateOnly>();
+        for (var d = new DateOnly(first.Year, first.Month, 1).AddMonths(1).AddDays(-1); d < Today; d = d.AddDays(1).AddMonths(1).AddDays(-1)) dates.Add(d);
+        dates.Add(Today);
+
+        // This month's bar is still open, so its "close" is the latest price.
+        decimal? Close(string symbol, DateOnly d) =>
+            _closes.GetValueOrDefault(symbol) is { } c && c.TryGetValue((d.Year, d.Month), out var p) ? p : null;
+        _points = History.PortfolioHistory(trades, dates, Close);
+        _series =
+        [
+            new("Value", "var(--viz-saved)", _points.Select(p => (decimal?)p.Value).ToList()),
+            new("Money put in", "var(--viz-axis)", _points.Select(p => (decimal?)p.PutIn).ToList(), Dashed: true),
+        ];
+    }
+}

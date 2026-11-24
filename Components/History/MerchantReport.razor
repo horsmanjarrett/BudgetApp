@@ -1,0 +1,67 @@
+@* One store or company over time: spending per month, number of visits, and the average purchase. *@
+
+<div class="card mb-3"><div class="card-body">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+        <div>
+            <h2 class="h5 mb-1">Merchant history</h2>
+            <p class="small text-muted mb-2">Pick a store or company to see what you spend there each month. Listed by total spent.</p>
+        </div>
+        <div class="d-flex flex-wrap gap-2 align-items-start">
+            <select class="form-select form-select-sm w-auto" value="@_merchant" @onchange="e => SetMerchant(e.Value as string)" aria-label="Merchant">
+                @foreach (var (m, total) in _merchants) { <option value="@m">@m (@Fmt.Money(total))</option> }
+            </select>
+            <Segmented Options="Lengths" @bind-Value="_length" @bind-Value:after="Compute" Label="Months" />
+        </div>
+    </div>
+    @if (_merchant.Length > 0)
+    {
+        var spent = _months.Sum(m => m.Spent);
+        var visits = _months.Sum(m => m.Visits);
+        var started = _months.Count(m => m.Month.Start <= Today);
+        var busiest = _months.MaxBy(m => m.Spent);
+        <div class="tiles">
+            <div class="tile"><div class="label">Spent</div><div class="value">@Fmt.Money(spent)</div><div class="sub">about @Fmt.Money(started == 0 ? 0 : spent / started) a month</div></div>
+            <div class="tile"><div class="label">Visits</div><div class="value">@visits</div><div class="sub">about @(started == 0 ? 0 : Math.Round((double)visits / started, 1)) a month</div></div>
+            <div class="tile"><div class="label">Average purchase</div><div class="value">@Fmt.Money(visits == 0 ? 0 : spent / visits)</div></div>
+            @if (busiest is { Spent: > 0 } b)
+            {
+                <div class="tile"><div class="label">Biggest month</div><div class="value">@Fmt.Money(b.Spent)</div><div class="sub">@b.Month.Start.ToString("MMMM yyyy") · @b.Visits visits</div></div>
+            }
+        </div>
+        <StackedBarChart Data="_breakdown" Colors="Bar" AriaLabel="@($"Monthly spending at {_merchant}")" />
+    }
+</div></div>
+
+@code {
+    [Parameter, EditorRequired] public HistoryData Data { get; set; } = default!;
+
+    static readonly (int, string)[] Lengths = [(12, "12 months"), (24, "24 months"), (0, "All")];
+    static readonly string[] Bar = ["var(--viz-1)"];
+    int _length = 12;
+    List<(string Merchant, decimal Total)> _merchants = [];
+    string _merchant = "";
+    List<MerchantMonth> _months = [];
+    Breakdown _breakdown = new([], []);
+
+    protected override void OnParametersSet()
+    {
+        _merchants = Data.Rows.Where(r => Reporting.IsSpending(r) && r.MerchantKey.Length > 0)
+            .GroupBy(r => r.MerchantKey).Select(g => (g.Key, -g.Sum(r => r.Amount))).Where(x => x.Item2 > 0)
+            .OrderByDescending(x => x.Item2).Take(60).ToList();
+        if (_merchant.Length == 0 && _merchants.Count > 0) _merchant = _merchants[0].Merchant;
+        Compute();
+    }
+
+    void SetMerchant(string? m)
+    {
+        _merchant = m ?? "";
+        Compute();
+    }
+
+    void Compute()
+    {
+        var months = _length == 0 ? Data.AllMonths : Data.LastMonths(_length);
+        _months = History.MerchantMonths(Data.Rows, _merchant, months);
+        _breakdown = Reporting.Breakdown(Data.Rows.Where(r => r.MerchantKey == _merchant), months, r => (_merchant, _merchant));
+    }
+}

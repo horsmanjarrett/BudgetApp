@@ -1,0 +1,73 @@
+@inject TransactionService Tx
+@* Divides one transaction across categories, e.g. a Walmart receipt that was partly Groceries and partly Kids. *@
+
+@{ var remaining = Math.Abs(Transaction.Amount) - _lines.Sum(l => l.Amount); }
+<div class="fw-semibold mb-2">Split @Fmt.Money(Math.Abs(Transaction.Amount)) across categories</div>
+@foreach (var line in _lines)
+{
+    <div class="d-flex flex-wrap gap-2 mb-2 align-items-center">
+        <select class="form-select form-select-sm w-auto" @bind="line.CategoryId">
+            <option value="">— Category —</option>
+            @foreach (var c in Categories) { <option value="@c.Id">@c.Name</option> }
+        </select>
+        <input type="number" step="0.01" min="0" class="form-control form-control-sm" style="width:120px" @bind="line.Amount" @bind:event="oninput" />
+        <input class="form-control form-control-sm" style="max-width:240px" placeholder="Note (optional)" @bind="line.Note" />
+        @if (remaining != 0)
+        {
+            <button class="btn btn-sm btn-outline-secondary" title="Add the remaining amount to this part" @onclick="() => line.Amount = Math.Max(0, line.Amount + remaining)">+ rest</button>
+        }
+        @if (_lines.Count > 2)
+        {
+            <button class="btn btn-sm btn-link text-danger" @onclick="() => _lines.Remove(line)">Remove</button>
+        }
+    </div>
+}
+<div class="d-flex flex-wrap gap-2 align-items-center">
+    <button class="btn btn-sm btn-outline-secondary" @onclick="() => _lines.Add(new SplitLine())">Add part</button>
+    <span class="small @(remaining == 0 ? "text-success" : "text-danger")">
+        @(remaining == 0 ? "Adds up ✓" : remaining > 0 ? $"{Fmt.Money(remaining)} left to assign" : $"{Fmt.Money(-remaining)} over")
+    </span>
+    <span class="flex-grow-1"></span>
+    @if (Transaction.Splits.Count > 0)
+    {
+        <button class="btn btn-sm btn-link text-danger" @onclick="Remove">Remove split</button>
+    }
+    <button class="btn btn-sm btn-outline-secondary" @onclick="OnCancel">Cancel</button>
+    <button class="btn btn-sm btn-primary" disabled="@(remaining != 0)" @onclick="Save">Save split</button>
+</div>
+@if (_error is not null) { <div class="text-danger small mt-2">@_error</div> }
+
+@code {
+    [Parameter, EditorRequired] public Transaction Transaction { get; set; } = null!;
+    [Parameter, EditorRequired] public List<Category> Categories { get; set; } = [];
+    /// <summary>Called after saving or removing the split, with a message to show.</summary>
+    [Parameter] public EventCallback<string> OnDone { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    List<SplitLine> _lines = [];
+    string? _error;
+    int _forId;
+
+    // Only start over for a different transaction, so a page refresh doesn't wipe what you've typed.
+    protected override void OnParametersSet()
+    {
+        var t = Transaction;
+        if (t.Id == _forId) return;
+        (_forId, _error) = (t.Id, null);
+        _lines = t.Splits.Count > 0
+            ? t.Splits.Select(s => new SplitLine { CategoryId = s.CategoryId, Amount = Math.Round(Math.Abs(s.Amount), 2), Note = s.Note }).ToList()
+            : [new SplitLine { CategoryId = t.CategoryId, Amount = Math.Round(Math.Abs(t.Amount), 2) }, new SplitLine()];
+    }
+
+    async Task Save()
+    {
+        _error = await Tx.SaveSplitAsync(Transaction.Id, _lines);
+        if (_error is null) await OnDone.InvokeAsync($"Split saved for {Transaction.MerchantKey}.");
+    }
+
+    async Task Remove()
+    {
+        await Tx.RemoveSplitAsync(Transaction.Id);
+        await OnDone.InvokeAsync($"Split removed for {Transaction.MerchantKey}.");
+    }
+}

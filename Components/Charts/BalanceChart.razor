@@ -1,0 +1,174 @@
+@using static BudgetApp.Components.Charts.ChartMath
+
+@* Account balance (line) over daily money in / money out (bars), sharing one date axis. Hover any day for exact numbers. *@
+
+@if (Days.Count == 0)
+{
+    <p class="text-muted mb-0">No days in this range.</p>
+}
+else
+{
+    <div class="viz-legend">
+        <span><i class="sw line" style="background:var(--viz-balance)"></i>Balance (end of day)</span>
+        <span><i class="sw" style="background:var(--viz-in)"></i>Money in</span>
+        <span><i class="sw" style="background:var(--viz-out)"></i>Money out</span>
+        @if (Projection.Count > 0)
+        {
+            <span><i class="sw line" style="background:repeating-linear-gradient(90deg, var(--viz-balance) 0 5px, transparent 5px 9px)"></i>@ProjectionLabel</span>
+        }
+    </div>
+    <svg class="viz" viewBox="0 0 @W @H" role="img" aria-label="Daily account balance with money in and out">
+        @* Balance panel grid + y labels *@
+        @foreach (var t in _ticks)
+        {
+            <g>
+                <line class="grid" x1="@L" x2="@(W - R)" y1="@F(YB(t))" y2="@F(YB(t))" />
+                <text class="axis" x="@(L - 8)" y="@F(YB(t) + 4)" text-anchor="end">@ShortMoney(t)</text>
+            </g>
+        }
+        @if (_ticks[0] < 0)
+        {
+            <line class="zero" x1="@L" x2="@(W - R)" y1="@F(YB(0))" y2="@F(YB(0))" />
+        }
+
+        @* Flow panel: in goes up, out goes down from the middle line *@
+        <line class="grid" x1="@L" x2="@(W - R)" y1="@F(FlowMid)" y2="@F(FlowMid)" />
+        <text class="axis" x="@(L - 8)" y="@F(FlowTop + 8)" text-anchor="end">+@ShortMoney(_flowMax)</text>
+        <text class="axis" x="@(L - 8)" y="@F(FlowBottom)" text-anchor="end">-@ShortMoney(_flowMax)</text>
+        @for (var i = 0; i < N; i++)
+        {
+            var (_, _, dIn, dOut) = Point(i);
+            var cls = i < Days.Count ? "bar" : "bar proj";
+            var bw = Math.Max(1, Step * 0.7);
+            if (dIn > 0)
+            {
+                var h = FlowH((double)dIn);
+                <rect class="@cls" x="@F(X(i) - bw / 2)" y="@F(FlowMid - h - 1)" width="@F(bw)" height="@F(h)" rx="@F(Math.Min(2, bw / 2))" fill="var(--viz-in)" />
+            }
+            if (dOut > 0)
+            {
+                var h = FlowH((double)dOut);
+                <rect class="@cls" x="@F(X(i) - bw / 2)" y="@F(FlowMid + 1)" width="@F(bw)" height="@F(h)" rx="@F(Math.Min(2, bw / 2))" fill="var(--viz-out)" />
+            }
+        }
+
+        @* Balance line *@
+        <path d="@_path" fill="none" stroke="var(--viz-balance)" stroke-width="2" stroke-linejoin="round" />
+        @if (Projection.Count > 0)
+        {
+            var todayX = X(Days.Count - 1);
+            <line class="marker" x1="@F(todayX)" x2="@F(todayX)" y1="@T" y2="@F(FlowBottom)" />
+            <g><text class="today-label" x="@F(todayX + 4)" y="@(T + 10)">Today</text></g>
+            <path class="proj-line" d="@_projPath" fill="none" stroke="var(--viz-balance)" stroke-width="2" stroke-linejoin="round" />
+        }
+
+        @* Lowest and latest balance, labelled directly *@
+        <circle cx="@F(X(_minIdx))" cy="@F(YB((double)Days[_minIdx].Balance))" r="4" fill="var(--viz-balance)" stroke="var(--viz-surface)" stroke-width="2" />
+        <text class="note" x="@F(Clamp(X(_minIdx)))" y="@F(Math.Min(BalBottom - 4, YB((double)Days[_minIdx].Balance) + 18))" text-anchor="middle">Lowest @Fmt.Money(Days[_minIdx].Balance) · @Date(Days[_minIdx].Date, "MMM d")</text>
+        <circle cx="@F(X(Days.Count - 1))" cy="@F(YB((double)Days[^1].Balance))" r="4" fill="var(--viz-balance)" stroke="var(--viz-surface)" stroke-width="2" />
+        @if (Projection.Count > 0)
+        {
+            var low = Projection[_projMinIdx];
+            var lx = X(Days.Count + _projMinIdx);
+            var ly = YB((double)low.Balance);
+            var lowColor = low.Balance < 0 ? "var(--viz-neg)" : "var(--viz-balance)";
+            <circle cx="@F(lx)" cy="@F(ly)" r="4.5" fill="var(--viz-surface)" stroke="@lowColor" stroke-width="2" />
+            <g><text class="note @(low.Balance < 0 ? "neg" : "")" x="@F(Clamp(lx))" y="@F(Math.Max(T + 24, ly - 10))" text-anchor="middle">Projected low @Fmt.Money(low.Balance) · @Date(low.Date, "MMM d")</text></g>
+        }
+
+        @* X axis *@
+        @foreach (var (i, label) in _xLabels)
+        {
+            <g><text class="axis" x="@F(X(i))" y="@(H - 6)" text-anchor="middle">@label</text></g>
+        }
+
+        @* Hover layer: one column per day *@
+        @for (var i = 0; i < N; i++)
+        {
+            var (date, bal, dIn, dOut) = Point(i);
+            var actual = i < Days.Count;
+            IReadOnlyList<ForecastItem> items = actual ? [] : Projection[i - Days.Count].Items;
+            var x = X(i);
+            <g class="hit" data-tip="@Tip(Date(date, "ddd MMM d, yyyy") + (actual ? "" : " · forecast"), TipRows(actual, bal, dIn, dOut, items))">
+                <rect x="@F(x - Step / 2)" y="@T" width="@F(Step)" height="@(FlowBottom - T)" fill="transparent" />
+                <line class="guide" x1="@F(x)" x2="@F(x)" y1="@T" y2="@F(FlowBottom)" />
+                <circle class="guide-dot" cx="@F(x)" cy="@F(YB((double)bal))" r="5" />
+            </g>
+        }
+    </svg>
+}
+
+@code {
+    [Parameter, EditorRequired] public List<BalanceDay> Days { get; set; } = [];
+    /// <summary>Forecast days after the last actual day, drawn dashed.</summary>
+    [Parameter] public List<ForecastDay> Projection { get; set; } = [];
+    [Parameter] public string ProjectionLabel { get; set; } = "Forecast";
+
+    const int W = 1000, H = 380, L = 64, R = 16, T = 12;
+    const double BalBottom = 226, FlowTop = 262, FlowBottom = 346;
+    static double FlowMid => (FlowTop + FlowBottom) / 2;
+
+    List<double> _ticks = [0];
+    double _flowMax = 1;
+    int _minIdx, _projMinIdx;
+    string _path = "", _projPath = "";
+    List<(int, string)> _xLabels = [];
+
+    int N => Days.Count + Projection.Count;
+    double Step => (W - L - R) / (double)Math.Max(1, N);
+    static string Trim(string s) => s.Length > 30 ? s[..29] + "…" : s;
+
+    /// <summary>Balance, in and out, then up to four of the forecast items expected that day.</summary>
+    static List<(string, string)> TipRows(bool actual, decimal balance, decimal moneyIn, decimal moneyOut, IReadOnlyList<ForecastItem> items)
+    {
+        List<(string, string)> rows = [(actual ? "Balance" : "Projected", Fmt.Money(balance)), ("In", Fmt.Money(moneyIn)), ("Out", Fmt.Money(moneyOut))];
+        rows.AddRange(items.Take(4).Select(e => (Trim(e.Name), Fmt.Money(e.Amount))));
+        if (items.Count > 4) rows.Add(($"+ {items.Count - 4} more", ""));
+        return rows;
+    }
+
+    (DateOnly Date, decimal Balance, decimal In, decimal Out) Point(int i)
+    {
+        if (i < Days.Count) return (Days[i].Date, Days[i].Balance, Days[i].In, Days[i].Out);
+        var p = Projection[i - Days.Count];
+        return (p.Date, p.Balance, p.In, p.Out);
+    }
+    double X(int i) => L + (i + 0.5) * Step;
+    double YB(double v) => BalBottom - (v - _ticks[0]) / (_ticks[^1] - _ticks[0]) * (BalBottom - T - 8);
+    double FlowH(double v) => Math.Max(1, v / _flowMax * (FlowMid - FlowTop - 1));
+    static double Clamp(double x) => Math.Clamp(x, L + 90, W - R - 90);
+
+    protected override void OnParametersSet()
+    {
+        if (Days.Count == 0) return;
+        var points = Enumerable.Range(0, N).Select(Point).ToList();
+        var min = (double)points.Min(d => d.Balance);
+        var max = (double)points.Max(d => d.Balance);
+        _ticks = NiceTicks(Math.Min(0, min), Math.Max(max, min + 1), 5);
+        _flowMax = (double)Math.Max(1, points.Max(d => Math.Max(d.In, d.Out)));
+        _minIdx = Days.IndexOf(Days.MinBy(d => d.Balance)!);
+        _path = string.Concat(Days.Select((d, i) => $"{(i == 0 ? "M" : "L")}{F(X(i))},{F(YB((double)d.Balance))}"));
+        // The forecast continues from the last actual point.
+        _projMinIdx = Projection.Count == 0 ? 0 : Projection.IndexOf(Projection.MinBy(d => d.Balance)!);
+        _projPath = $"M{F(X(Days.Count - 1))},{F(YB((double)Days[^1].Balance))}"
+            + string.Concat(Projection.Select((d, i) => $"L{F(X(Days.Count + i))},{F(YB((double)d.Balance))}"));
+
+        // Label about 8 evenly spaced days, or month starts for long ranges.
+        _xLabels = [];
+        if (N <= 62)
+        {
+            var every = Math.Max(1, (int)Math.Ceiling(N / 8.0));
+            for (var i = 0; i < N; i += every) _xLabels.Add((i, Date(points[i].Date, "MMM d")));
+        }
+        else
+        {
+            var monthStarts = Enumerable.Range(0, N).Where(i => points[i].Date.Day == 1).ToList();
+            var every = Math.Max(1, (int)Math.Ceiling(monthStarts.Count / 12.0));
+            for (var k = 0; k < monthStarts.Count; k += every)
+            {
+                var date = points[monthStarts[k]].Date;
+                _xLabels.Add((monthStarts[k], Date(date, date.Month == 1 || k == 0 ? "MMM yyyy" : "MMM")));
+            }
+        }
+    }
+}

@@ -1,0 +1,35 @@
+@using System.Text.RegularExpressions
+@* A colour swatch; clicking it shows quick picks plus a full colour chooser for any shade. *@
+
+<span class="color-picker">
+    <button type="button" class="swatch current" style="background:@Value" title="Change colour" aria-label="Change colour" @onclick="() => _open = !_open"></button>
+    @if (_open)
+    {
+        <span class="palette" role="listbox" aria-label="Colours">
+            @foreach (var (hex, name) in CategoryColors.Palette)
+            {
+                <button type="button" class="swatch @(hex == Value ? "selected" : "")" style="background:@hex" title="@name" aria-label="@name"
+                        role="option" aria-selected="@(hex == Value)" @onclick="() => Pick(hex)"></button>
+            }
+            <label class="any-colour" title="Pick any colour">
+                <input type="color" value="@Value" @onchange="e => Pick(e.Value as string)" aria-label="Any colour" />
+                <span>Any colour…</span>
+            </label>
+        </span>
+    }
+</span>
+
+@code {
+    [Parameter] public string Value { get; set; } = CategoryColors.Uncategorized;
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    bool _open;
+
+    async Task Pick(string? hex)
+    {
+        // Only real colours (#rrggbb) get saved.
+        if (hex is null || !Regex.IsMatch(hex, "^#[0-9a-fA-F]{6}$")) return;
+        _open = false;
+        Value = hex.ToLowerInvariant();
+        await ValueChanged.InvokeAsync(Value);
+    }
+}

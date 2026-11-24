@@ -1,0 +1,40 @@
+@* One budget as a bar: spent (solid), projected to the end of the period (light), budget (tick).
+   Status is spelled out in text as well as colour. *@
+
+@{
+    var l = Line;
+    var scale = Math.Max(l.Budget, Math.Max(l.Spent, l.Projected));
+    double W(decimal v) => scale <= 0 ? 0 : Math.Clamp((double)(v / scale) * 100, 0, 100);
+    var css = Budgets.Css(l.Status);
+    var detail = l.Remaining >= 0 ? $"{Fmt.Money(l.Remaining)} left" : $"{Fmt.Money(-l.Remaining)} over";
+}
+<div class="budget-row @css" title="@l.Name, @l.Period.Label: spent @Fmt.Money(l.Spent) of @Fmt.Money(l.Budget); projected @Fmt.Money(l.Projected)">
+    <div class="budget-head">
+        <span class="name">@if (Color is not null) {<span class="cat-dot" style="background:@Color"></span>}@l.Name @if (ShowPeriod) {<span class="small text-muted fw-normal ms-1">· @(l.BudgetPeriod == BudgetPeriod.PayPeriod ? "this pay period" : "this month")</span>}</span>
+        <span class="budget-status @css"><span aria-hidden="true">@Budgets.Icon(l.Status)</span> @Budgets.Label(l.Status)</span>
+    </div>
+    <div class="budget-track" role="meter" aria-valuemin="0" aria-valuemax="@ChartMath.F((double)l.Budget)" aria-valuenow="@ChartMath.F((double)l.Spent)"
+         aria-label="@($"{l.Name}: {Budgets.Label(l.Status)}, {Fmt.Money(l.Spent)} of {Fmt.Money(l.Budget)}")">
+        @if (ShowProjection && l.Projected > l.Spent)
+        {
+            <div class="proj" style="width:@ChartMath.F(W(l.Projected))%"></div>
+        }
+        <div class="spent" style="width:@ChartMath.F(W(l.Spent))%"></div>
+        <div class="limit" style="left:@ChartMath.F(W(l.Budget))%"></div>
+    </div>
+    <div class="budget-nums small">
+        <span><b class="num">@Fmt.Money(l.Spent)</b> of <span class="num">@Fmt.Money(l.Budget)</span> · <span class="num">@detail</span></span>
+        @if (ShowProjection)
+        {
+            <span class="text-muted">projected <span class="num">@Fmt.Money(l.Projected)</span>@(l.BillLike ? " (usual bill)" : "")</span>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public BudgetLine Line { get; set; } = null!;
+    [Parameter] public bool ShowProjection { get; set; } = true;
+    [Parameter] public bool ShowPeriod { get; set; } = true;
+    /// <summary>The category's colour, shown as a dot before its name.</summary>
+    [Parameter] public string? Color { get; set; }
+}

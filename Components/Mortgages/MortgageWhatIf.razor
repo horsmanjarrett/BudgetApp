@@ -1,0 +1,312 @@
+@* Plays with a copy of the mortgage's numbers and compares the result with the actual plan. Nothing here is saved. *@
+
+<div class="card mb-3 whatif"><div class="card-body">
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+        <span class="small fw-semibold me-1">Try:</span>
+        <button class="btn btn-sm btn-outline-primary" @onclick="PresetRaiseToLimit">Raise payment @_m.PaymentIncreaseLimitPct.ToString("0")% (your limit)</button>
+        <button class="btn btn-sm btn-outline-primary" @onclick="PresetAccelerated">Accelerated @(_m.Frequency is PaymentFrequency.Weekly or PaymentFrequency.AcceleratedWeekly ? "weekly" : "bi-weekly")</button>
+        <button class="btn btn-sm btn-outline-primary" @onclick="PresetMaxLump">Max lump sum every year</button>
+        <button class="btn btn-sm btn-outline-primary" @onclick="PresetRenewHigher">Renew 1% higher</button>
+        <button class="btn btn-sm btn-outline-primary" @onclick="PresetBorrow">Borrow $25,000</button>
+        <button class="btn btn-sm btn-link ms-auto" @onclick="Reset" disabled="@(!Changed)">Reset to actual</button>
+    </div>
+
+    <div class="whatif-grid">
+        <label class="@(_wBalance != _aBalance ? "changed" : "")">Balance today
+            <input type="number" step="1000" class="form-control form-control-sm" @bind="_wBalance" @bind:after="BuildWhatIf" />
+            <span class="actual">Actual @Fmt.Money(_aBalance) · add to borrow more or include a penalty</span>
+        </label>
+        <label class="@(_wRate != _m.AnnualRatePct ? "changed" : "")">Interest rate (%)
+            <input type="number" step="0.05" class="form-control form-control-sm" @bind="_wRate" @bind:after="RateChanged" />
+            <span class="actual">Actual @_m.AnnualRatePct.ToString("0.00")%</span>
+        </label>
+        <label class="@(_wComp != _m.Compounding ? "changed" : "")">Interest compounds
+            <select class="form-select form-select-sm" @bind="_wComp" @bind:after="BuildWhatIf">
+                <option value="@Compounding.SemiAnnual">Semi-annually (fixed)</option><option value="@Compounding.Monthly">Monthly (variable)</option>
+            </select>
+            <span class="actual">Actual @(_m.Compounding == Compounding.SemiAnnual ? "semi-annually" : "monthly")</span>
+        </label>
+        <label class="@(_wFreq != _m.Frequency ? "changed" : "")">Payment frequency
+            <select class="form-select form-select-sm" @bind="_wFreq" @bind:after="FrequencyChanged">
+                @foreach (var f in Enum.GetValues<PaymentFrequency>()) { <option value="@f">@MortgageMath.FrequencyLabel(f)</option> }
+            </select>
+            <span class="actual">Actual @MortgageMath.FrequencyLabel(_m.Frequency).ToLowerInvariant()</span>
+        </label>
+        <label class="@(_wPayment != _m.PaymentAmount || _wFreq != _m.Frequency ? "changed" : "")">Regular payment
+            <input type="number" step="10" class="form-control form-control-sm" @bind="_wPayment" @bind:after="BuildWhatIf" />
+            <span class="actual">Actual @Fmt.Money(_m.PaymentAmount) · @Fmt.Money(_wPayment * MortgageMath.PaymentsPerYear(_wFreq)) a year</span>
+        </label>
+        <label>Or pay it off in (years)
+            <span class="input-group input-group-sm">
+                <input type="number" step="1" class="form-control" @bind="_wYears" />
+                <button class="btn btn-outline-secondary" @onclick="SetPaymentForYears">Set payment</button>
+            </span>
+            <span class="actual">Actual about @_aYears.ToString("0.#") years left</span>
+        </label>
+        <label class="@(_wLump > 0 ? "changed" : "")">One-time lump sum
+            <input type="number" step="500" class="form-control form-control-sm" @bind="_wLump" @bind:after="BuildWhatIf" />
+            <span class="actual">Your yearly limit: @Fmt.Money(LumpLimit)</span>
+        </label>
+        <div class="field">
+            <label for="lumpDate">Lump sum on</label>
+            <input type="date" id="lumpDate" class="form-control form-control-sm" @bind="_wLumpDate" @bind:after="BuildWhatIf" />
+            <span class="form-check mt-1"><input type="checkbox" class="form-check-input" @bind="_wLumpYearly" @bind:after="BuildWhatIf" id="lumpYearly" /><label class="form-check-label" for="lumpYearly">every year</label></span>
+        </div>
+        @if (_m.RenewalDate > Today)
+        {
+            <label class="@(_wRenewRate != _wRate ? "changed" : "")">Rate at renewal (@_m.RenewalDate.ToString("MMM yyyy"))
+                <input type="number" step="0.05" class="form-control form-control-sm" @bind="_wRenewRate" @bind:after="() => { _renewSet = true; BuildWhatIf(); }" />
+                <span class="actual">Payment resets to keep the same payoff date</span>
+            </label>
+        }
+    </div>
+
+    @foreach (var w in _warnings)
+    {
+        <div class="alert alert-warning py-1 px-2 small mt-2 mb-0">⚠ @w</div>
+    }
+
+    @if (_what is not null)
+    {
+        var a = Summarize(_base);
+        var w = Summarize(_what);
+        <div class="whatif-verdict mt-3 @(Changed ? "" : "muted")">@Verdict(a, w)</div>
+
+        <div class="table-responsive">
+        <table class="table table-sm align-middle mt-2 mb-3 compare">
+            <thead><tr><th></th><th class="text-end">Actual</th><th class="text-end">What if</th><th class="text-end">Change</th></tr></thead>
+            <tbody>
+                <tr><td>Regular payment</td><td class="text-end num">@Fmt.Money(_m.PaymentAmount) <span class="small text-muted">@MortgageMath.PerPayment(_m.Frequency)</span></td>
+                    <td class="text-end num">@Fmt.Money(w.Payment) <span class="small text-muted">@MortgageMath.PerPayment(_wFreq)</span></td><td class="text-end num">@Cell(Diff(w.Payment - _m.PaymentAmount, false, MortgageMath.PaymentsPerYear(_wFreq) == MortgageMath.PaymentsPerYear(_m.Frequency)))</td></tr>
+                <tr><td>Paid per year</td><td class="text-end num">@Fmt.Money(a.PerYear)</td><td class="text-end num">@Fmt.Money(w.PerYear)</td><td class="text-end num">@Cell(Diff(w.PerYear - a.PerYear, false))</td></tr>
+                <tr><td>Next payment: interest</td><td class="text-end num">@Fmt.Money(a.NextInterest)</td><td class="text-end num">@Fmt.Money(w.NextInterest)</td><td class="text-end num">@Cell(Diff(w.NextInterest - a.NextInterest, true))</td></tr>
+                <tr><td>Next payment: principal</td><td class="text-end num">@Fmt.Money(a.NextPrincipal)</td><td class="text-end num">@Fmt.Money(w.NextPrincipal)</td><td class="text-end num">@Cell(Diff(w.NextPrincipal - a.NextPrincipal, false))</td></tr>
+                <tr><td>Balance at renewal</td><td class="text-end num">@Fmt.Money(a.AtRenewal)</td><td class="text-end num">@Fmt.Money(w.AtRenewal)</td><td class="text-end num">@Cell(Diff(w.AtRenewal - a.AtRenewal, true))</td></tr>
+                <tr><td>Interest until renewal</td><td class="text-end num">@Fmt.Money(a.InterestToRenewal)</td><td class="text-end num">@Fmt.Money(w.InterestToRenewal)</td><td class="text-end num">@Cell(Diff(w.InterestToRenewal - a.InterestToRenewal, true))</td></tr>
+                <tr><td>Interest left in total</td><td class="text-end num">@Fmt.Money(a.InterestLeft)</td><td class="text-end num">@Fmt.Money(w.InterestLeft)</td><td class="text-end num">@Cell(Diff(w.InterestLeft - a.InterestLeft, true))</td></tr>
+                <tr class="fw-semibold"><td>Mortgage-free</td><td class="text-end num">@(a.Payoff?.ToString("MMM yyyy") ?? "Never")</td><td class="text-end num">@(w.Payoff?.ToString("MMM yyyy") ?? "Never")</td>
+                    <td class="text-end num">@Cell(PayoffDiff(a.Payoff, w.Payoff))</td></tr>
+            </tbody>
+        </table>
+        </div>
+
+        <div class="row g-3">
+            <div class="col-xl-6">
+                <h3 class="h6 mb-1">Balance: actual vs. what if</h3>
+                <LineChart Xs="_xs" Series="_balanceSeries" Markers="_markers" Label="Balance, actual vs what if" />
+            </div>
+            <div class="col-xl-6">
+                <h3 class="h6 mb-1">Interest paid from today: actual vs. what if</h3>
+                <LineChart Xs="_xs" Series="_interestSeries" Markers="_markers" Label="Cumulative interest, actual vs what if" />
+            </div>
+        </div>
+    }
+</div></div>
+
+@code {
+    [Parameter, EditorRequired] public Mortgage Mortgage { get; set; } = null!;
+    /// <summary>The actual plan, projected from the saved numbers.</summary>
+    [Parameter, EditorRequired] public Schedule Actual { get; set; } = null!;
+
+    Mortgage _m = null!;
+    Schedule _base = null!;
+    Schedule? _what;
+    decimal _aBalance, _aYears;
+    decimal _wBalance, _wRate, _wPayment, _wLump, _wRenewRate;
+    int _wYears;
+    Compounding _wComp;
+    PaymentFrequency _wFreq;
+    DateOnly _wLumpDate = Today;
+    bool _wLumpYearly;
+    /// <summary>True once you type a renewal rate; until then it follows the what-if rate.</summary>
+    bool _renewSet;
+    List<string> _warnings = [];
+    List<DateOnly> _xs = [];
+    List<LineSeries> _balanceSeries = [], _interestSeries = [];
+    List<(DateOnly, string)> _markers = [];
+
+    decimal LumpLimit => MortgageMath.LumpLimit(_m);
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_m, Mortgage) && ReferenceEquals(_base, Actual)) return;
+        (_m, _base) = (Mortgage, Actual);
+        Reset();
+    }
+
+    /// <summary>Starts the what-if from the actual numbers.</summary>
+    void Reset()
+    {
+        var m = _m;
+        _aBalance = Math.Round(_base.BalanceOn(Today), 2);
+        _aYears = _base.PayoffDate is { } p ? Math.Round((p.DayNumber - Today.DayNumber) / 365.25m, 1) : 25;
+        (_wBalance, _wRate, _wComp, _wFreq, _wPayment) = (_aBalance, m.AnnualRatePct, m.Compounding, m.Frequency, m.PaymentAmount);
+        _wYears = Math.Max(1, (int)Math.Round(_aYears));
+        (_wLump, _wLumpDate, _wLumpYearly) = (0, Today.AddMonths(1), false);
+        (_wRenewRate, _renewSet) = (m.AnnualRatePct, false);
+        _markers = [(Today, "Today")];
+        if (m.RenewalDate > Today) _markers.Add((m.RenewalDate, "Renewal"));
+        BuildWhatIf();
+    }
+
+    bool Changed => _wBalance != _aBalance || _wRate != _m!.AnnualRatePct || _wComp != _m.Compounding || _wFreq != _m.Frequency
+        || _wPayment != _m.PaymentAmount || _wLump > 0 || _wRenewRate != _wRate;
+
+    /// <summary>The what-if is a copy of the mortgage that starts today from the what-if balance.</summary>
+    void BuildWhatIf()
+    {
+        var m = _m!;
+        var nextActual = _base!.Rows.FirstOrDefault(r => r.Date > Today)?.Date ?? Today.AddDays(7);
+        var w = new Mortgage
+        {
+            OriginalPrincipal = m.OriginalPrincipal, AmortizationYears = m.AmortizationYears,
+            TermStartDate = m.TermStartDate < Today ? m.TermStartDate : Today, BalanceAtTermStart = _wBalance, RenewalDate = m.RenewalDate,
+            AnnualRatePct = _wRate, RateType = m.RateType, Compounding = _wComp, PaymentAmount = _wPayment, Frequency = _wFreq,
+            // Same payment dates when the frequency is unchanged; otherwise the new schedule starts at the next payment.
+            FirstPaymentDate = _wFreq == m.Frequency ? m.FirstPaymentDate : nextActual,
+            KnownBalance = _wBalance, KnownBalanceDate = Today,
+        };
+
+        var events = new List<MortgageEvent>();
+        if (_wLump > 0)
+            events.AddRange(Enumerable.Range(0, _wLumpYearly ? 40 : 1).Select(i => new MortgageEvent(_wLumpDate.AddYears(i), MortgageEventKind.LumpSum, _wLump)));
+        if (_wRenewRate != _wRate && m.RenewalDate > Today)
+        {
+            // Lenders reset the payment at renewal so the payoff date stays the same.
+            var payoff = MortgageMath.Project(w, events).PayoffDate ?? Today.AddYears(60);
+            events.Add(new(m.RenewalDate, MortgageEventKind.Rate, _wRenewRate));
+            events.Add(new(m.RenewalDate, MortgageEventKind.KeepPayoffDate, 0, payoff));
+        }
+        _what = MortgageMath.Project(w, events);
+
+        _warnings = [];
+        var actualYear = m.PaymentAmount * MortgageMath.PaymentsPerYear(m.Frequency);
+        var whatYear = _wPayment * MortgageMath.PaymentsPerYear(_wFreq);
+        if (actualYear > 0 && (whatYear - actualYear) / actualYear * 100 > m.PaymentIncreaseLimitPct && _wBalance <= _aBalance)
+            _warnings.Add($"That's {(whatYear - actualYear) / actualYear:0%} more per year than now; your lender allows {m.PaymentIncreaseLimitPct:0}% without changing the mortgage.");
+        if (_wLump > LumpLimit)
+            _warnings.Add($"A {Fmt.Money(_wLump)} lump sum is over your {m.LumpSumLimitPct:0}% yearly prepayment limit ({Fmt.Money(LumpLimit)}).");
+        if (_wRate != m.AnnualRatePct && m.RenewalDate > Today)
+            _warnings.Add($"Changing the rate before renewal ({m.RenewalDate:MMM d, yyyy}) means breaking the term, which usually costs a penalty: 3 months' interest is about {Fmt.Money(Math.Round(_aBalance * m.AnnualRatePct / 400, 2))}{(m.RateType == RateType.Fixed ? " and fixed-rate lenders may charge more" : "")}. Add it to the balance to include it.");
+        if (_what.NeverPaysOff)
+            _warnings.Add("At this payment the mortgage never gets paid off: the payment doesn't cover the interest.");
+
+        _xs = MortgageMath.ChartMonths(new[] { _base.PayoffDate, _what.PayoffDate }.Max());
+        _balanceSeries =
+        [
+            new("Actual", "var(--viz-balance)", _xs.Select(d => _base.ChartBalance(d)).ToList()),
+            new("What if", "var(--viz-alt1)", _xs.Select(d => _what.ChartBalance(d)).ToList()),
+        ];
+        _interestSeries =
+        [
+            new("Actual", "var(--viz-balance)", _xs.Select(d => (decimal?)_base.InterestBetween(Today.AddDays(1), d)).ToList()),
+            new("What if", "var(--viz-alt1)", _xs.Select(d => (decimal?)_what.InterestBetween(Today.AddDays(1), d)).ToList()),
+        ];
+    }
+
+    void RateChanged()
+    {
+        if (!_renewSet) _wRenewRate = _wRate;
+        BuildWhatIf();
+    }
+
+    void FrequencyChanged()
+    {
+        // Keep the same yearly amount when switching frequency (accelerated: monthly ÷ 2 or ÷ 4, as lenders do).
+        var monthly = _m!.Frequency switch
+        {
+            PaymentFrequency.AcceleratedBiWeekly => _m.PaymentAmount * 2,
+            PaymentFrequency.AcceleratedWeekly => _m.PaymentAmount * 4,
+            var f => _m.PaymentAmount * MortgageMath.PaymentsPerYear(f) / 12,
+        };
+        _wPayment = Math.Round(_wFreq switch
+        {
+            PaymentFrequency.AcceleratedBiWeekly => monthly / 2,
+            PaymentFrequency.AcceleratedWeekly => monthly / 4,
+            var f => monthly * 12 / MortgageMath.PaymentsPerYear(f),
+        }, 2);
+        BuildWhatIf();
+    }
+
+    void SetPaymentForYears()
+    {
+        _wPayment = MortgageMath.PaymentFor(_wBalance, _wRate, _wComp, _wFreq, Math.Max(1, _wYears));
+        BuildWhatIf();
+    }
+
+    void PresetRaiseToLimit()
+    {
+        Reset();
+        _wPayment = Math.Round(_m!.PaymentAmount * (1 + _m.PaymentIncreaseLimitPct / 100), 2);
+        BuildWhatIf();
+    }
+
+    void PresetAccelerated()
+    {
+        Reset();
+        _wFreq = _m!.Frequency is PaymentFrequency.Weekly or PaymentFrequency.AcceleratedWeekly ? PaymentFrequency.AcceleratedWeekly : PaymentFrequency.AcceleratedBiWeekly;
+        FrequencyChanged();
+    }
+
+    void PresetMaxLump()
+    {
+        Reset();
+        (_wLump, _wLumpYearly) = (LumpLimit, true);
+        BuildWhatIf();
+    }
+
+    void PresetRenewHigher()
+    {
+        Reset();
+        (_wRenewRate, _renewSet) = (_wRate + 1, true);
+        BuildWhatIf();
+    }
+
+    void PresetBorrow()
+    {
+        Reset();
+        _wBalance += 25000;
+        BuildWhatIf();
+    }
+
+    record Summary(decimal Payment, decimal PerYear, decimal NextInterest, decimal NextPrincipal, decimal AtRenewal,
+        decimal InterestToRenewal, decimal InterestLeft, DateOnly? Payoff);
+
+    Summary Summarize(Schedule s)
+    {
+        var next = s.Rows.FirstOrDefault(r => r.Date > Today);
+        var payment = s.PaymentAfter(Today.AddDays(1));
+        var perYear = s.Rows.Where(r => r.Date > Today && r.Date <= Today.AddYears(1)).Sum(r => r.Payment);
+        return new(payment, perYear, next?.Interest ?? 0, next?.Principal ?? 0, s.BalanceOn(_m!.RenewalDate),
+            s.InterestBetween(Today.AddDays(1), _m.RenewalDate), s.InterestBetween(Today.AddDays(1), DateOnly.MaxValue), s.PayoffDate);
+    }
+
+    string Verdict(Summary a, Summary w)
+    {
+        if (!Changed) return "Change any number above to see what happens. The what-if starts from your actual numbers.";
+        var parts = new List<string>();
+        if (a.Payoff is { } ap && w.Payoff is { } wp && ap != wp)
+            parts.Add($"mortgage-free {MortgageMath.Span(ap, wp)} {(wp < ap ? "sooner" : "later")} ({wp:MMM yyyy})");
+        else if (w.Payoff is null) parts.Add("never paid off");
+        else parts.Add($"mortgage-free on the same date ({w.Payoff:MMM yyyy})");
+        var interest = a.InterestLeft - w.InterestLeft;
+        if (Math.Abs(interest) >= 1) parts.Add($"{Fmt.Money(Math.Abs(interest))} {(interest > 0 ? "less" : "more")} interest");
+        var yearly = w.PerYear - a.PerYear;
+        if (Math.Abs(yearly) >= 1) parts.Add($"{Fmt.Money(Math.Abs(yearly))} {(yearly > 0 ? "more" : "less")} paid in the next 12 months");
+        return "What if: " + string.Join(", ", parts) + ".";
+    }
+
+    /// <summary>A money change and its colour: green when it goes the good way (down if lowerIsBetter, up otherwise).</summary>
+    static (string Text, string Css) Diff(decimal d, bool lowerIsBetter, bool show = true)
+    {
+        if (!show || Math.Abs(d) < 0.005m) return ("—", "text-muted");
+        var good = lowerIsBetter ? d < 0 : d > 0;
+        return ($"{(d > 0 ? "+" : "−")}{Fmt.Money(Math.Abs(d))}", good ? "text-success" : "text-danger");
+    }
+
+    static MarkupString Cell((string Text, string Css) d) => new($"<span class=\"{d.Css}\">{System.Net.WebUtility.HtmlEncode(d.Text)}</span>");
+
+    static (string Text, string Css) PayoffDiff(DateOnly? a, DateOnly? w) =>
+        a is null || w is null || a == w ? ("—", "text-muted")
+            : ($"{MortgageMath.Span(a.Value, w.Value)} {(w < a ? "sooner" : "later")}", w < a ? "text-success" : "text-danger");
+}

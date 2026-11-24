@@ -1,0 +1,25 @@
+@typeparam TValue
+@* A row of buttons where one is selected, e.g. By month | By pay period. Use with @bind-Value. *@
+
+<div class="btn-group btn-group-sm" role="group" aria-label="@Label">
+    @foreach (var (value, text) in Options)
+    {
+        <button class="btn @(Equals(value, Value) ? "btn-primary" : "btn-outline-primary")" title="@Title?.Invoke(value)"
+                @onclick="() => Select(value)">@text</button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<(TValue Value, string Text)> Options { get; set; } = [];
+    [Parameter] public TValue? Value { get; set; }
+    [Parameter] public EventCallback<TValue> ValueChanged { get; set; }
+    [Parameter] public string Label { get; set; } = "";
+    /// <summary>Optional hover text per option.</summary>
+    [Parameter] public Func<TValue, string?>? Title { get; set; }
+
+    async Task Select(TValue value)
+    {
+        Value = value;
+        await ValueChanged.InvokeAsync(value);
+    }
+}

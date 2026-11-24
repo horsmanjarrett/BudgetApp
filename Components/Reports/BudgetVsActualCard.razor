@@ -1,0 +1,40 @@
+@* Budgeted categories for the selected period: spent so far against the budget, with the projection while the period is under way. *@
+
+<div class="card h-100"><div class="card-body">
+    <h2 class="h5 mb-1">Budget vs. actual</h2>
+    @if (Comparison.Lines.Count == 0)
+    {
+        <p class="small text-muted mb-0">No @(Comparison.MonthlySkipped.Count > 0 ? "pay-period " : "")budgets for the selected categories. <a href="budgets">Set budgets</a>.</p>
+    }
+    else
+    {
+        var budget = Comparison.Lines.Sum(l => l.Budget);
+        var spent = Comparison.Lines.Sum(l => l.Spent);
+        <p class="small text-muted mb-2">
+            @RangeLabel, budgeted categories only, following the account filter.
+            @if (Comparison.Prorated) { <span>Budgets set for a different period length are prorated by days.</span> }
+            @if (InProgress) { <span> Projected = end of period at the current pace.</span> }
+        </p>
+        <div class="d-flex justify-content-between small fw-semibold mb-1">
+            <span>Total: <span class="num">@Fmt.Money(spent)</span> of <span class="num">@Fmt.Money(budget)</span></span>
+            <span class="num @(spent > budget ? "text-danger" : "text-success")">@(spent > budget ? $"▲ {Fmt.Money(spent - budget)} over" : $"{Fmt.Money(budget - spent)} under")</span>
+        </div>
+        @foreach (var l in Comparison.Lines)
+        {
+            <BudgetBar Line="l" Color="@Colors.GetValueOrDefault(l.CategoryId)" ShowPeriod="false" ShowProjection="InProgress" />
+        }
+    }
+    @if (Comparison.MonthlySkipped.Count > 0)
+    {
+        <p class="small text-muted mt-2 mb-0">Monthly budgets (@string.Join(", ", Comparison.MonthlySkipped)) aren't split into shorter periods. <button class="btn btn-link btn-sm p-0 align-baseline" @onclick="OnShowMonthly">See them by month</button>.</p>
+    }
+</div></div>
+
+@code {
+    [Parameter, EditorRequired] public BudgetComparison Comparison { get; set; } = default!;
+    [Parameter] public string RangeLabel { get; set; } = "";
+    /// <summary>The period includes today, so projections are shown.</summary>
+    [Parameter] public bool InProgress { get; set; }
+    [Parameter] public IReadOnlyDictionary<int, string> Colors { get; set; } = new Dictionary<int, string>();
+    [Parameter] public EventCallback OnShowMonthly { get; set; }
+}

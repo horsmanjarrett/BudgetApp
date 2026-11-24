@@ -1,0 +1,42 @@
+@* Prev / next bar for a long list, with a rows-per-page choice. Hidden when everything fits on one page. *@
+
+@if (Total > Sizes[0])
+{
+    var pages = Math.Max(1, (Total + PageSize - 1) / PageSize);
+    var first = Page * PageSize + 1;
+    var last = Math.Min(Total, (Page + 1) * PageSize);
+    <nav class="pager" aria-label="Pages">
+        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(Page == 0)" @onclick="() => Go(0)" title="First page" aria-label="First page">«</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(Page == 0)" @onclick="() => Go(Page - 1)">‹ Prev</button>
+        <span class="small">Page @(Page + 1) of @pages <span class="text-muted">· @first–@last of @Total</span></span>
+        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(Page >= pages - 1)" @onclick="() => Go(Page + 1)">Next ›</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(Page >= pages - 1)" @onclick="() => Go(pages - 1)" title="Last page" aria-label="Last page">»</button>
+        <label class="small text-muted ms-auto">Rows per page
+            <select class="form-select form-select-sm d-inline-block w-auto ms-1" value="@PageSize" @onchange="e => SetSize(e.Value as string)">
+                @foreach (var s in Sizes) { <option value="@s">@s</option> }
+            </select>
+        </label>
+    </nav>
+}
+
+@code {
+    public static readonly int[] Sizes = [25, 50, 100, 250];
+
+    /// <summary>Zero-based page index.</summary>
+    [Parameter] public int Page { get; set; }
+    [Parameter] public EventCallback<int> PageChanged { get; set; }
+    [Parameter] public int PageSize { get; set; } = 25;
+    [Parameter] public EventCallback<int> PageSizeChanged { get; set; }
+    [Parameter] public int Total { get; set; }
+
+    Task Go(int page) => PageChanged.InvokeAsync(Math.Max(0, page));
+
+    async Task SetSize(string? value)
+    {
+        if (!int.TryParse(value, out var size) || size <= 0) return;
+        // Keep the first row on screen in view after resizing.
+        var firstRow = Page * PageSize;
+        await PageSizeChanged.InvokeAsync(size);
+        await PageChanged.InvokeAsync(firstRow / size);
+    }
+}

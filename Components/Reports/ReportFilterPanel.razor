@@ -1,0 +1,137 @@
+@* Period, accounts (grouped as chequing / savings / VISA), people and categories for the Reports page. *@
+
+<div class="card mb-3"><div class="card-body">
+    <div class="filters mb-2">
+        <Segmented Options="PeriodTypes" Value="Filter.Type" ValueChanged="(PeriodType t) => Change(() => Filter.SetType(t))" Label="Period" />
+        @if (Filter.Type == PeriodType.Custom)
+        {
+            <div><label class="form-label small mb-0">From</label><input type="date" class="form-control form-control-sm" min="@Filter.Earliest.ToString("yyyy-MM-dd")" max="@Filter.Latest.ToString("yyyy-MM-dd")" @bind="Filter.CustomFrom" @bind:after="Changed" /></div>
+            <div><label class="form-label small mb-0">To</label><input type="date" class="form-control form-control-sm" min="@Filter.Earliest.ToString("yyyy-MM-dd")" max="@Filter.Latest.ToString("yyyy-MM-dd")" @bind="Filter.CustomTo" @bind:after="Changed" /></div>
+            <div class="d-flex flex-wrap gap-1">
+                @foreach (var (label, f, t) in Presets())
+                {
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => Change(() => (Filter.CustomFrom, Filter.CustomTo) = (f, t))">@label</button>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="period-nav">
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => Change(() => Filter.Step(-1))" aria-label="Previous period">‹</button>
+                <span class="period-label">@Filter.Period.Label</span>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => Change(() => Filter.Step(1))" aria-label="Next period">›</button>
+                <button class="btn btn-sm btn-link" @onclick="() => Change(() => Filter.SetType(Filter.Type))">Current</button>
+            </div>
+        }
+    </div>
+    @if (Filter.Type is PeriodType.PayPeriod or PeriodType.BiWeekly)
+    {
+        <PayScheduleEditor Schedule="Filter.Calendar.Pay" OnSaved="pay => Change(() => Filter.SetPaySchedule(pay))" />
+    }
+
+    <div class="acct-groups mb-2">
+        @foreach (var group in AccountRoles.Groups)
+        {
+            var accounts = Accounts.Where(a => AccountRoles.Group(a.Role) == group).Select(a => a.Id).ToList();
+            if (accounts.Count == 0) continue;
+            <div class="acct-group">
+                <div class="fw-semibold">
+                    @group
+                    <button class="btn btn-link btn-sm py-0" @onclick="() => Change(() => ReportFilter.Set(Filter.Accounts, accounts, true))">all</button>
+                    <button class="btn btn-link btn-sm py-0 px-0" @onclick="() => Change(() => ReportFilter.Set(Filter.Accounts, accounts, false))">none</button>
+                </div>
+                @foreach (var a in Accounts.Where(a => AccountRoles.Group(a.Role) == group))
+                {
+                    <label class="form-check">
+                        <input type="checkbox" class="form-check-input" checked="@Filter.Accounts.Contains(a.Id)" @onchange="e => Toggle(Filter.Accounts, a.Id, e)" /> @a.Name
+                    </label>
+                }
+            </div>
+        }
+        @if (Accounts.Count == 0) { <span class="text-muted small">No accounts yet. <a href="import">Import statements</a>.</span> }
+    </div>
+
+    <div class="mb-2">
+        <span class="fw-semibold me-2">Whose</span>
+        @foreach (var (o, n) in People.All)
+        {
+            <label class="form-check form-check-inline">
+                <input type="checkbox" class="form-check-input" checked="@Filter.Owners.Contains(o)" @onchange="e => Toggle(Filter.Owners, o, e)" /> @n
+            </label>
+        }
+        <span class="small text-muted">Set owners on <a href="accounts">Accounts</a>, or per transaction.</span>
+    </div>
+
+    <details>
+        <summary class="fw-semibold">Categories <span class="small text-muted fw-normal">· @CategorySummary()</span></summary>
+        <div class="row g-3 mt-1">
+            @foreach (var kind in new[] { CategoryKind.Expense, CategoryKind.Income, CategoryKind.Savings, CategoryKind.Transfer })
+            {
+                // Uncategorized (id 0) sits with spending.
+                var ids = Categories.Where(c => c.Kind == kind).Select(c => c.Id).Concat(kind == CategoryKind.Expense ? new[] { 0 } : []).ToList();
+                <div class="col-md-3">
+                    <div class="fw-semibold">
+                        @Fmt.Kind(kind)
+                        <button class="btn btn-link btn-sm py-0" @onclick="() => Change(() => ReportFilter.Set(Filter.Categories, ids, true))">all</button>
+                        <button class="btn btn-link btn-sm py-0 px-0" @onclick="() => Change(() => ReportFilter.Set(Filter.Categories, ids, false))">none</button>
+                    </div>
+                    <div class="cat-list">
+                        @foreach (var c in Categories.Where(c => c.Kind == kind))
+                        {
+                            <label class="form-check">
+                                <input type="checkbox" class="form-check-input" checked="@Filter.Categories.Contains(c.Id)" @onchange="e => Toggle(Filter.Categories, c.Id, e)" /> <span class="cat-dot" style="background:@CategoryColors.For(c)"></span>@c.Name
+                            </label>
+                        }
+                        @if (kind == CategoryKind.Expense)
+                        {
+                            <label class="form-check">
+                                <input type="checkbox" class="form-check-input" checked="@Filter.Categories.Contains(0)" @onchange="e => Toggle(Filter.Categories, 0, e)" /> <i>Uncategorized</i>
+                            </label>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </details>
+</div></div>
+
+@code {
+    static readonly (PeriodType, string)[] PeriodTypes =
+        [(PeriodType.PayPeriod, "Pay period"), (PeriodType.BiWeekly, "Biweekly"), (PeriodType.Monthly, "Monthly"), (PeriodType.Annually, "Annually"), (PeriodType.Custom, "Custom")];
+
+    [Parameter, EditorRequired] public ReportFilter Filter { get; set; } = default!;
+    [Parameter] public IReadOnlyList<Account> Accounts { get; set; } = [];
+    [Parameter] public IReadOnlyList<Category> Categories { get; set; } = [];
+    [Parameter] public People People { get; set; } = People.Default;
+    /// <summary>Called after any change, so the page can recalculate.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    Task Changed() => OnChanged.InvokeAsync();
+
+    Task Change(Action change)
+    {
+        change();
+        return Changed();
+    }
+
+    Task Toggle<T>(HashSet<T> set, T item, ChangeEventArgs e) => Change(() => ReportFilter.Set(set, [item], e.Value is true));
+
+    string CategorySummary()
+    {
+        var total = Categories.Count + 1;
+        var on = Categories.Count(c => Filter.Categories.Contains(c.Id)) + (Filter.Categories.Contains(0) ? 1 : 0);
+        var offKinds = Categories.GroupBy(c => c.Kind).Where(g => g.All(c => !Filter.Categories.Contains(c.Id))).Select(g => Fmt.Kind(g.Key).ToLowerInvariant()).ToList();
+        return on == total ? "all included"
+            : $"{on} of {total} included" + (offKinds.Count > 0 ? $" ({string.Join(", ", offKinds)} excluded)" : "");
+    }
+
+    IEnumerable<(string, DateOnly?, DateOnly?)> Presets()
+    {
+        var month = new DateOnly(Today.Year, Today.Month, 1);
+        yield return ("Last 3 months", month.AddMonths(-2), Today);
+        yield return ("Year to date", new DateOnly(Today.Year, 1, 1), Today);
+        yield return ("Last 12 months", month.AddMonths(-11), Today);
+        yield return ("Last year", new DateOnly(Today.Year - 1, 1, 1), new DateOnly(Today.Year - 1, 12, 31));
+        yield return ("All time", Filter.MinDate, Today);
+    }
+}

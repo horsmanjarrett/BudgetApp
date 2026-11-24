@@ -1,0 +1,56 @@
+@* Spending ranked from highest to lowest, with each item's share and the running total.
+   Items up to 80% of spending are highlighted: that's where cutting back matters most. *@
+
+@if (Items.Count == 0)
+{
+    <p class="text-muted mb-0">No spending matches these filters.</p>
+}
+else
+{
+    var total = Items.Sum(i => i.Amount);
+    var max = Items[0].Amount;
+    // Shares and running totals come from the whole list, so every page shows the true figures.
+    var cum = 0m;
+    var rows = Items.Select((item, n) => new Row(n, item, (double)(item.Amount / total), (double)((cum += item.Amount) / total))).ToList();
+    var cut = rows.FindIndex(r => r.Running >= 0.8);
+    <Paged Items="rows" ResetOn="Items" Context="shown">
+    <div class="pareto" role="table" aria-label="Spending from highest to lowest">
+        <div class="pareto-row pareto-head" role="row">
+            <span role="columnheader">@ItemLabel</span><span role="columnheader"></span>
+            <span role="columnheader" class="text-end">Amount</span><span role="columnheader" class="text-end">Share</span><span role="columnheader" class="text-end">Running total</span>
+        </div>
+        @foreach (var (n, item, share, running) in shown)
+        {
+            var vital = cut < 0 || n <= cut;
+            var color = Colors is null ? null : CategoryColors.ForKey(Colors, item.Key);
+            <div class="pareto-row @(vital ? "" : "trivial") @(OnSelect.HasDelegate ? "clickable" : "") @(item.Key == Selected ? "selected" : "")"
+                 role="row" title="@item.Name: @Fmt.Money(item.Amount) (@share.ToString("0.0%")), running total @running.ToString("0%")"
+                 @onclick="() => OnSelect.InvokeAsync(item.Key)">
+                <span class="name" role="cell"><span class="rank">@(n + 1)</span>@if (color is not null) {<span class="cat-dot" style="background:@color"></span>}@item.Name</span>
+                <span class="track-cell" role="cell">
+                    <span class="pbar" style="width:@ChartMath.F(Math.Max(0.5, (double)(item.Amount / max) * 100))%;@(color is null ? "" : $"background:{color}")"></span>
+                </span>
+                <span class="text-end num" role="cell">@Fmt.Money(item.Amount)</span>
+                <span class="text-end num" role="cell">@share.ToString("0.0%")</span>
+                <span class="text-end num" role="cell">@running.ToString("0%")</span>
+            </div>
+            @if (n == cut && n < Items.Count - 1)
+            {
+                <div class="pareto-divider">↑ These @(n + 1) of @Items.Count make up @running.ToString("0%") of spending</div>
+            }
+        }
+    </div>
+    </Paged>
+}
+
+@code {
+    /// <summary>Sorted highest first, positive amounts only (see Reporting.SpendingRanked).</summary>
+    [Parameter, EditorRequired] public List<Ranked> Items { get; set; } = [];
+    [Parameter] public string ItemLabel { get; set; } = "Category";
+    [Parameter] public string? Selected { get; set; }
+    [Parameter] public EventCallback<string> OnSelect { get; set; }
+    /// <summary>Category colours by id; bars use them when grouping by category.</summary>
+    [Parameter] public IReadOnlyDictionary<int, string>? Colors { get; set; }
+
+    record Row(int N, Ranked Item, double Share, double Running);
+}

@@ -1,0 +1,38 @@
+<div class="top-row ps-3 navbar navbar-dark">
+    <div class="container-fluid">
+        <a class="navbar-brand" href="">Budget</a>
+    </div>
+</div>
+
+<input type="checkbox" title="Navigation menu" class="navbar-toggler" />
+
+<div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
+    <nav class="nav flex-column">
+        @foreach (var (heading, links) in Sections)
+        {
+            @if (heading is not null)
+            {
+                <div class="nav-heading px-3">@heading</div>
+            }
+            @foreach (var (href, label) in links)
+            {
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="@href" Match="@(href == "" ? NavLinkMatch.All : NavLinkMatch.Prefix)">
+                        <span class="bi @(href == "" ? "bi-house-door-fill-nav-menu" : "bi-list-nested-nav-menu")" aria-hidden="true"></span> @label
+                    </NavLink>
+                </div>
+            }
+        }
+    </nav>
+</div>
+
+@code {
+    static readonly (string? Heading, (string Href, string Label)[] Links)[] Sections =
+    [
+        (null, [("", "Dashboard"), ("import", "Import"), ("transactions", "Transactions")]),
+        ("Spending", [("budgets", "Budgets"), ("reports", "Reports"), ("history", "History"), ("bills", "Bills & recurring"), ("reimbursements", "Reimbursements"), ("receipts", "Receipts")]),
+        ("Saving & owing", [("goals", "Savings goals"), ("tfsa-rrsp", "TFSA & RRSP room"), ("net-worth", "Net worth"), ("mortgage", "Mortgage"), ("stocks", "Stocks")]),
+        ("Year end", [("year-end", "Year-end summary")]),
+        ("Setup", [("accounts", "Accounts"), ("categories", "Categories & rules"), ("settings", "Settings")]),
+    ];
+}

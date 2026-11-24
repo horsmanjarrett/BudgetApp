@@ -1,0 +1,26 @@
+@* The transactions behind a row of the "where the money goes" list. *@
+
+<div class="card mb-3"><div class="card-body table-responsive">
+    <div class="d-flex justify-content-between">
+        <h2 class="h5">@Title · @Rows.Count transaction(s)</h2>
+        <button class="btn btn-sm btn-link" @onclick="OnClose">Close</button>
+    </div>
+    <Paged Items="Rows" ResetOn="Title" Context="shown">
+    <table class="table table-sm mb-0">
+        <thead><tr><th>Date</th><th>Description</th><th>Account</th><th class="text-end">Amount</th></tr></thead>
+        <tbody>
+        @foreach (var r in shown)
+        {
+            <tr><td class="text-nowrap">@r.Date.ToString("yyyy-MM-dd")</td><td>@r.Description</td><td class="small">@r.Account</td>
+                <td class="text-end num @(r.Amount > 0 ? "text-success" : "")">@Fmt.Money(r.Amount)</td></tr>
+        }
+        </tbody>
+    </table>
+    </Paged>
+</div></div>
+
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public IReadOnlyList<TxRow> Rows { get; set; } = [];
+    [Parameter] public EventCallback OnClose { get; set; }
+}

@@ -1,0 +1,175 @@
+@inject DbFactories Dbs
+@inject IConfiguration Config
+@inject IWebHostEnvironment Env
+@* Who can sign in (the app's own users, always kept in the real database), which phones are signed in, and how to connect. *@
+
+<div class="card mb-3"><div class="card-body">
+    <h2 class="h5">Users and devices</h2>
+    <p class="small">
+        Everyone signs in as one of these users, on this PC too; they're the app's own accounts, separate from Windows.
+        Phones, tablets and other computers can also use the app (in a browser or the phone app) while it runs on this PC,
+        but only from <b>your home network</b>: connections from anywhere else are refused even with the right password.
+    </p>
+
+    <h3 class="h6">Users</h3>
+    <table class="table table-sm align-middle mb-2">
+        <tbody>
+        @foreach (var u in _users)
+        {
+            <tr @key="u.Id">
+                <td class="fw-semibold">@u.UserName</td>
+                <td class="small text-muted">@(u.LastSignIn is { } d ? $"last signed in {d:MMM d, h:mm tt}" : "hasn't signed in") · @u.Devices phone(s)
+                    @if (u.Locked) { <span class="badge text-bg-warning">locked after wrong passwords</span> }</td>
+                <td class="text-end text-nowrap">
+                    @if (_resetFor == u.Id)
+                    {
+                        <input type="password" class="form-control form-control-sm d-inline-block" style="width:10rem" placeholder="New password" @bind="_resetPassword" />
+                        <button class="btn btn-sm btn-primary" @onclick="() => ResetPassword(u)">Save</button>
+                        <button class="btn btn-sm btn-link" @onclick="() => _resetFor = null">Cancel</button>
+                    }
+                    else
+                    {
+                        @if (u.Locked) { <button class="btn btn-sm btn-link" @onclick="() => Unlock(u)">Unlock</button> }
+                        <button class="btn btn-sm btn-link" @onclick="() => (_resetFor, _resetPassword) = (u.Id, null)">Set password</button>
+                        <button class="btn btn-sm btn-link text-danger" @onclick="() => Remove(u)">Remove</button>
+                    }
+                </td>
+            </tr>
+        }
+
+        </tbody>
+    </table>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <input class="form-control form-control-sm" style="max-width:10rem" placeholder="User name" autocomplete="off" @bind="_newName" />
+        <input type="password" class="form-control form-control-sm" style="max-width:10rem" placeholder="Password" autocomplete="new-password" @bind="_newPassword" />
+        <input type="password" class="form-control form-control-sm" style="max-width:10rem" placeholder="Repeat password" autocomplete="new-password" @bind="_newPassword2" />
+        <button class="btn btn-sm btn-primary" @onclick="Add">Add user</button>
+    </div>
+    <div class="form-text">At least @PasswordHasher.MinLength characters; common passwords are refused. Five wrong passwords lock the account for 15 minutes.</div>
+    @if (_message is not null) { <div class="small mt-1 @(_ok ? "text-success" : "text-danger")">@_message</div> }
+
+    <h3 class="h6 mt-3">Signed-in phones</h3>
+    <table class="table table-sm align-middle mb-2">
+        <tbody>
+        @foreach (var d in _devices)
+        {
+            <tr @key="d.Id">
+                <td>@d.DeviceName <span class="small text-muted">· @d.UserName</span></td>
+                <td class="small text-muted">last used @d.LastUsed.ToString("MMM d, h:mm tt") · expires @d.ExpiresAt.ToString("MMM d, yyyy")</td>
+                <td class="text-end"><button class="btn btn-sm btn-link text-danger" @onclick="() => Revoke(d)">Sign out</button></td>
+            </tr>
+        }
+        @if (_devices.Count == 0) { <tr><td class="text-muted small">None.</td></tr> }
+        </tbody>
+    </table>
+
+    <h3 class="h6 mt-3">Android app</h3>
+    @if (PhoneApp.ApkPath(Env) is { } apk)
+    {
+        <p class="small mb-2">
+            On the phone, open this PC's address in the browser, sign in, go to Settings and tap
+            <a href="download/android">Download the Android app</a> (built @File.GetLastWriteTime(apk).ToString("MMM d, yyyy")).
+            Android will ask you to allow installing apps from your browser, once. Then open <b>Budget</b>, enter this PC's address and sign in.
+        </p>
+    }
+    else
+    {
+        <p class="small text-muted mb-2">Not built yet. Build it with <code>build-android.ps1</code> in the BudgetPhone folder.</p>
+    }
+
+    <h3 class="h6 mt-3">Connecting</h3>
+    <ol class="small mb-2">
+        <li>
+            Start the app with the <code>phone</code> profile so it listens on the home network:
+            <pre class="small bg-light p-2 rounded mb-1">dotnet run --launch-profile phone</pre>
+            In Visual Studio, pick <b>phone</b> next to the Run button.
+            <span class="@(_phoneMode ? "text-success" : "text-muted")">@(_phoneMode ? "It's running that way now." : "Right now it only accepts connections from this PC.")</span>
+        </li>
+        <li class="mt-2">
+            Allow it through Windows Firewall, once, in PowerShell <i>as administrator</i> (your Wi-Fi must be a <b>Private</b> network in Windows):
+            <pre class="small bg-light p-2 rounded mb-1">New-NetFirewallRule -DisplayName "Budget app" -Direction Inbound -Protocol TCP -LocalPort @PhoneHttps.Port -Profile Private -Action Allow</pre>
+        </li>
+        <li class="mt-2">
+            On the phone, use this PC's address:
+            @foreach (var u in _urls) { <code class="me-2">@u</code> }
+            @if (_urls.Count == 0) { <span class="text-muted">no network connection found</span> }
+        </li>
+    </ol>
+    @if (_code is not null)
+    {
+        <p class="small mb-1">Security code for the phone app: <code class="fs-6 fw-bold">@_code</code></p>
+    }
+    <p class="small text-muted mb-0">
+        Phones connect over https, so passwords and data are encrypted on the Wi-Fi. The certificate is this PC's own, so the
+        <b>first time</b> the phone app connects it shows a security code: sign in only if it matches the one above. After that the
+        phone trusts only this PC. A phone <i>browser</i> will warn that the connection isn't private (it doesn't know this PC's
+        certificate); check the address is right and continue. If the PC's address changes, restart the app.
+    </p>
+</div></div>
+
+@code {
+    List<UserInfo> _users = [];
+    List<DeviceInfo> _devices = [];
+    string? _newName, _newPassword, _newPassword2, _resetPassword, _message;
+    int? _resetFor;
+    bool _ok, _phoneMode;
+    List<string> _urls = [];
+    string? _code;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _phoneMode = PhoneHttps.Enabled(Config);
+        _urls = HomeNetwork.LanUrls();
+        if (_phoneMode) _code = PhoneHttps.SecurityCode();
+        await Load();
+    }
+
+    async Task Load()
+    {
+        await using var db = await Dbs.Real.CreateDbContextAsync();
+        _users = await UserAccounts.ListAsync(db);
+        _devices = await UserAccounts.DevicesAsync(db);
+    }
+
+    async Task Add()
+    {
+        if (_newPassword != _newPassword2) { (_ok, _message) = (false, "The two passwords don't match."); return; }
+        await using var db = await Dbs.Real.CreateDbContextAsync();
+        var error = await UserAccounts.CreateAsync(db, _newName ?? "", _newPassword ?? "");
+        (_ok, _message) = (error is null, error ?? $"Added {_newName!.Trim()}.");
+        if (error is null) (_newName, _newPassword, _newPassword2) = (null, null, null);
+        await Load();
+    }
+
+    async Task ResetPassword(UserInfo u)
+    {
+        await using var db = await Dbs.Real.CreateDbContextAsync();
+        var error = await UserAccounts.SetPasswordAsync(db, u.Id, _resetPassword ?? "");
+        (_ok, _message) = (error is null, error ?? $"Set {u.UserName}'s password; they're signed out everywhere until they sign in with it.");
+        if (error is null) _resetFor = null;
+        await Load();
+    }
+
+    async Task Remove(UserInfo u)
+    {
+        await using var db = await Dbs.Real.CreateDbContextAsync();
+        var error = await UserAccounts.DeleteAsync(db, u.Id);
+        (_ok, _message) = (error is null, error ?? $"Removed {u.UserName}; their devices are signed out.");
+        await Load();
+    }
+
+    async Task Unlock(UserInfo u)
+    {
+        await using var db = await Dbs.Real.CreateDbContextAsync();
+        await UserAccounts.UnlockAsync(db, u.Id);
+        (_ok, _message) = (true, $"Unlocked {u.UserName}.");
+        await Load();
+    }
+
+    async Task Revoke(DeviceInfo d)
+    {
+        await using var db = await Dbs.Real.CreateDbContextAsync();
+        await UserAccounts.RevokeAsync(db, d.Id);
+        await Load();
+    }
+}

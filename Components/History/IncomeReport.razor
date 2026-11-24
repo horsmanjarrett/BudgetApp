@@ -1,0 +1,71 @@
+@* Money coming in over time, by where it came from or by person, with yearly totals to spot raises. *@
+
+<div class="card mb-3"><div class="card-body">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+        <div>
+            <h2 class="h5 mb-1">Income history</h2>
+            <p class="small text-muted mb-2">Pay and other money in each month (transfers between your accounts and paybacks for expenses aren't income).</p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <Segmented Options="Splits" @bind-Value="_byPerson" @bind-Value:after="Compute" Label="Split by" />
+            <Segmented Options="Lengths" @bind-Value="_length" @bind-Value:after="Compute" Label="Months" />
+        </div>
+    </div>
+    <StackedBarChart Data="_breakdown" Colors="_colors" AriaLabel="Income by month" />
+    @if (_years.Count > 0)
+    {
+        <h3 class="h6 mt-3">By year</h3>
+        <div class="table-responsive"><table class="table table-sm mb-0">
+            <thead><tr><th>@(_byPerson ? "Person" : "Source")</th>@foreach (var y in _years) { <th class="text-end">@y@(y == Today.Year ? " so far" : y == _firstYear && Data.First > new DateOnly(y, 1, 1) ? " (part)" : "")</th> }</tr></thead>
+            <tbody>
+            @foreach (var (name, byYear) in _table)
+            {
+                <tr><td>@name</td>
+                    @foreach (var y in _years)
+                    {
+                        var v = byYear.GetValueOrDefault(y);
+                        var prev = byYear.GetValueOrDefault(y - 1);
+                        // Year-on-year change only between two complete years.
+                        var compare = prev > 0 && y < Today.Year && y - 1 > _firstYear;
+                        <td class="text-end num">@Fmt.Money(v)@if (compare) {<div class="small @(v >= prev ? "text-success" : "text-danger")">@(((v - prev) / prev).ToString("+0.0%;-0.0%"))</div>}</td>
+                    }
+                </tr>
+            }
+            </tbody>
+        </table></div>
+    }
+</div></div>
+
+@code {
+    [Parameter, EditorRequired] public HistoryData Data { get; set; } = default!;
+
+    static readonly (bool, string)[] Splits = [(false, "By source"), (true, "By person")];
+    static readonly (int, string)[] Lengths = [(12, "12 months"), (24, "24 months"), (0, "All")];
+    bool _byPerson;
+    int _length = 12;
+    Breakdown _breakdown = new([], []);
+    List<string> _colors = [];
+    List<int> _years = [];
+    int _firstYear;
+    List<(string Name, Dictionary<int, decimal> ByYear)> _table = [];
+
+    protected override void OnParametersSet() => Compute();
+
+    (string Key, string Name) Part(TxRow r) => _byPerson
+        ? (r.Owner.ToString(), Data.People.Name(r.Owner))
+        : (r.MerchantKey.Length > 0 ? r.MerchantKey : r.CategoryName ?? "Other", r.MerchantKey.Length > 0 ? r.MerchantKey : r.CategoryName ?? "Other");
+
+    void Compute()
+    {
+        var months = _length == 0 ? Data.AllMonths : Data.LastMonths(_length);
+        _breakdown = Reporting.Breakdown(Data.Rows, months, Part, moneyIn: true);
+        _colors = _breakdown.Parts.Select((p, i) => p.Key == Reporting.OtherKey ? "var(--viz-other)" : $"var(--viz-{(i + 2) % 7 + 1})").ToList();
+
+        var income = Data.Rows.Where(Reporting.IsIncome).ToList();
+        _firstYear = Data.First.Year;
+        _years = income.Select(r => r.Date.Year).Distinct().Order().TakeLast(4).ToList();
+        _table = income.GroupBy(r => Part(r).Name)
+            .Select(g => (g.Key, g.GroupBy(r => r.Date.Year).ToDictionary(y => y.Key, y => y.Sum(r => r.Amount))))
+            .OrderByDescending(x => x.Item2.Values.Sum()).Take(10).ToList();
+    }
+}

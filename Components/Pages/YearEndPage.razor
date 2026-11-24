@@ -1,0 +1,234 @@
+@page "/year-end"
+@inject IDbContextFactory<BudgetDb> DbFactory
+
+<PageTitle>Year-end summary @_year</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+    <h1 class="mb-0">@_year year-end summary</h1>
+    <div class="d-flex gap-2 align-items-center no-print">
+        <select class="form-select form-select-sm w-auto" @bind="_year" @bind:after="Load">
+            @foreach (var y in _r?.YearsWithData ?? [_year]) { <option value="@y">@y</option> }
+        </select>
+        <a class="btn btn-sm btn-outline-primary" href="export/year-end/@(_year).xlsx" target="_blank">Download Excel</a>
+        <button class="btn btn-sm btn-outline-primary" onclick="window.print()">Print</button>
+    </div>
+</div>
+
+@if (_r is null)
+{
+    <p class="text-muted">Loading…</p>
+}
+else
+{
+    var r = _r;
+    var p = r.People;
+    @if (r.Year == DateTime.Today.Year)
+    {
+        <div class="alert alert-info py-2 no-print">@r.Year isn't over yet; this covers January 1 to today.</div>
+    }
+
+    <h2 class="section-title">For your taxes <span>totals from your statements; your slips and receipts are the official numbers</span></h2>
+    @if (r.Tax.Count == 0)
+    {
+        <p class="text-muted">Nothing tagged for tax in @r.Year. Tag categories (donations, medical, childcare, RRSP…) on <a href="categories">Categories</a>.</p>
+    }
+    else
+    {
+        <div class="card mb-3"><div class="card-body table-responsive">
+            <table class="table table-sm align-middle mb-0">
+                <thead><tr><th>Item</th><th class="text-end">Total</th>
+                    <th class="text-end">@p.A</th><th class="text-end">@p.B</th><th class="text-end">Joint</th><th class="text-end">Receipts</th></tr></thead>
+                <tbody>
+                @foreach (var t in r.Tax)
+                {
+                    <tr>
+                        <td><span class="fw-semibold">@TaxTags.Label(t.Tag)</span><div class="small text-muted">@TaxTags.Hint(t.Tag)@(t.Tag == TaxTag.Rrsp ? $" Counting {t.Window}." : "")</div></td>
+                        <td class="text-end num fw-semibold">@Fmt.Money(t.Total)</td>
+                        <td class="text-end num">@Money(t.ByOwner.GetValueOrDefault(Owner.PersonA))</td>
+                        <td class="text-end num">@Money(t.ByOwner.GetValueOrDefault(Owner.PersonB))</td>
+                        <td class="text-end num">@Money(t.ByOwner.GetValueOrDefault(Owner.Joint))</td>
+                        <td class="text-end small @(t.WithReceipt < t.Rows.Count && t.Tag is not (TaxTag.Rrsp or TaxTag.Tfsa) ? "text-warning-emphasis" : "text-muted")">@t.WithReceipt of @t.Rows.Count</td>
+                    </tr>
+                    <tr class="no-print">
+                        <td colspan="6" class="pt-0 border-0">
+                            <details class="small">
+                                <summary>@t.Rows.Count transaction(s)</summary>
+                                <Paged Items="t.Rows" Context="shown">
+                                <table class="table table-sm mb-2">
+                                    @foreach (var x in shown)
+                                    {
+                                        <tr><td class="text-nowrap">@x.Date.ToString("yyyy-MM-dd")</td><td>@x.Description</td><td>@p.Name(x.Owner)</td><td class="text-end num">@Fmt.Money(-x.Amount)</td></tr>
+                                    }
+                                </table>
+                                </Paged>
+                            </details>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div></div>
+    }
+    @if (r.Rooms.Count > 0)
+    {
+        <div class="tiles">
+            @foreach (var s in r.Rooms)
+            {
+                <div class="tile">
+                    <div class="label">@(s.Room.Kind == PlanKind.Tfsa ? "TFSA" : "RRSP") room left · @p.Name(s.Room.Owner)</div>
+                    <div class="value @(s.Over ? "text-danger" : "")">@Fmt.Money(s.Left)</div>
+                    <div class="small text-muted">@Fmt.Money(s.Contributed) of @Fmt.Money(s.Room.Room) used</div>
+                </div>
+            }
+        </div>
+    }
+
+    <h2 class="section-title mt-4">The year at a glance</h2>
+    <div class="tiles">
+        <div class="tile"><div class="label">Income</div><div class="value">@Fmt.Money(r.In)</div>@(r.LastYearComplete ? VsLastYear(r.In, r.LastIn, true) : default)</div>
+        <div class="tile"><div class="label">Spending</div><div class="value">@Fmt.Money(r.Out)</div>@(r.LastYearComplete ? VsLastYear(r.Out, r.LastOut, false) : default)</div>
+        <div class="tile"><div class="label">Saved</div><div class="value">@Fmt.Money(r.ToSavings)</div><div class="small text-muted">Into savings, TFSA and RRSP</div></div>
+        <div class="tile"><div class="label">@(r.Saved - r.ToSavings >= 0 ? "Unspent" : "Overspent")</div><div class="value @Fmt.NetCss(r.Saved - r.ToSavings)">@Fmt.Money(r.Saved - r.ToSavings)</div>
+            @if (r.SavingsRate is { } rate) { <div class="small text-muted">@rate.ToString("0%") of income left over after spending</div> }</div>
+        @if (r.WorthEnd is { } we)
+        {
+            <div class="tile"><div class="label">Net worth</div><div class="value">@Fmt.Money(we.Net)</div>
+                @if (r.WorthStart is { } ws) { <div class="small @(we.Net >= ws.Net ? "text-success" : "text-danger")">@(we.Net >= ws.Net ? "▲" : "▼") @Fmt.Money(Math.Abs(we.Net - ws.Net)) over the year</div> }
+            </div>
+        }
+    </div>
+
+    <div class="card mb-3"><div class="card-body">
+        <h3 class="h5 mb-1">Month by month</h3>
+        <SavingsTrendChart Buckets="_trend" />
+        <table class="table table-sm mt-2 mb-0">
+            <thead><tr><th>Month</th><th class="text-end">Income</th><th class="text-end">Spending</th><th class="text-end">Left over / under water</th><th class="text-end">Saved</th></tr></thead>
+            <tbody>
+            @foreach (var m in r.Months.Where(m => m.In != 0 || m.Out != 0))
+            {
+                <tr><td>@Fmt.Month(r.Year, m.Month)</td><td class="text-end num">@Fmt.Money(m.In)</td><td class="text-end num">@Fmt.Money(m.Out)</td>
+                    <td class="text-end num @Fmt.NetCss(m.Net)">@Fmt.NetMoney(m.Net)</td><td class="text-end num">@Fmt.Money(m.ToSavings)</td></tr>
+            }
+            </tbody>
+        </table>
+    </div></div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-lg-6">
+            <div class="card h-100"><div class="card-body table-responsive">
+                <h3 class="h5">Spending by category</h3>
+                <table class="table table-sm mb-0">
+                    <thead><tr><th>Category</th><th class="text-end">@r.Year</th><th class="text-end">@(r.Year - 1)@(r.LastYearComplete ? "" : " (part)")</th><th class="text-end">Change</th></tr></thead>
+                    <tbody>
+                    @foreach (var c in r.Categories)
+                    {
+                        var d = c.ThisYear - c.LastYear;
+                        <tr><td>@c.Name</td><td class="text-end num">@Fmt.Money(c.ThisYear)</td><td class="text-end num text-muted">@Fmt.Money(c.LastYear)</td>
+                            <td class="text-end num @(!r.LastYearComplete ? "text-muted" : d > 0 ? "text-danger" : d < 0 ? "text-success" : "text-muted")">@(!r.LastYearComplete ? "—" : c.LastYear == 0 ? "new" : (d >= 0 ? "+" : "−") + Fmt.Money(Math.Abs(d)))</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div></div>
+        </div>
+        <div class="col-lg-6">
+            <div class="card mb-3"><div class="card-body table-responsive">
+                <h3 class="h5">Top merchants</h3>
+                <table class="table table-sm mb-0">
+                    @foreach (var m in r.Merchants)
+                    {
+                        <tr><td>@m.Name</td><td class="small text-muted text-end">@m.Count×</td><td class="text-end num">@Fmt.Money(m.Amount)</td></tr>
+                    }
+                </table>
+            </div></div>
+            <div class="card"><div class="card-body table-responsive">
+                <h3 class="h5">Biggest purchases</h3>
+                <table class="table table-sm mb-0">
+                    @foreach (var b in r.Biggest)
+                    {
+                        <tr><td class="text-nowrap">@b.Date.ToString("MMM d")</td><td>@b.MerchantKey<div class="small text-muted">@b.CategoryName</div></td><td class="text-end num">@Fmt.Money(-b.Amount)</td></tr>
+                    }
+                </table>
+            </div></div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-3">
+        @if (r.Recurring.Count > 0)
+        {
+            <div class="col-lg-6">
+                <div class="card h-100"><div class="card-body table-responsive">
+                    <h3 class="h5">Bills &amp; subscriptions <span class="small text-muted fw-normal">· @Fmt.Money(r.Recurring.Sum(x => x.Amount)) for the year</span></h3>
+                    <table class="table table-sm mb-0">
+                        @foreach (var x in r.Recurring)
+                        {
+                            <tr><td>@x.Name</td><td class="small text-muted text-end">@x.Count×</td><td class="text-end num">@Fmt.Money(x.Amount)</td></tr>
+                        }
+                    </table>
+                </div></div>
+            </div>
+        }
+        <div class="col-lg-6">
+            <div class="card h-100"><div class="card-body">
+                <h3 class="h5">Mortgage</h3>
+                <ul class="mb-0">
+                    <li>Payments from your statements: <b>@Fmt.Money(r.MortgagePaid)</b></li>
+                    @if (r.MortgageInterest is { } mi)
+                    {
+                        <li>Of the scheduled payments, about <b>@Fmt.Money(mi)</b> was interest and <b>@Fmt.Money(r.MortgagePrincipal)</b> went to the balance</li>
+                    }
+                    else
+                    {
+                        <li class="text-muted">Set up the <a href="mortgage">Mortgage</a> page to see interest vs. principal.</li>
+                    }
+                </ul>
+            </div></div>
+        </div>
+    </div>
+
+    <OwnerSplitCard Split="r.ByOwner" People="p" Title="By person" />
+
+    @if (r.Goals.Count > 0)
+    {
+        <div class="card mb-3"><div class="card-body">
+            <h3 class="h5">Savings goals <span class="small text-muted fw-normal">· as of today</span></h3>
+            @foreach (var g in r.Goals)
+            {
+                <div class="bar-row">
+                    <div class="d-flex justify-content-between"><span>@g.Goal.Name</span><span class="num">@Fmt.Money(g.Saved) of @Fmt.Money(g.Goal.Target)</span></div>
+                    <div class="track"><div class="fill" style="width:@ChartMath.F(g.Fraction * 100)%"></div></div>
+                </div>
+            }
+        </div></div>
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "year")] public int? YearQuery { get; set; }
+
+    int _year = DateTime.Today.Month <= 4 ? DateTime.Today.Year - 1 : DateTime.Today.Year;
+    YearEndReport? _r;
+    List<SavingsBucket> _trend = [];
+
+    protected override Task OnInitializedAsync()
+    {
+        if (YearQuery is { } y) _year = y;
+        return Load();
+    }
+
+    async Task Load()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _r = await YearEnd.BuildAsync(db, _year);
+        _trend = _r.Months.Select(m => new SavingsBucket(Fmt.Month(_year, m.Month), new DateTime(_year, m.Month, 1).ToString("MMM"), m.In, m.Out, m.ToSavings)).ToList();
+    }
+
+    static string Money(decimal v) => v == 0 ? "—" : Fmt.Money(v);
+
+    static MarkupString VsLastYear(decimal now, decimal before, bool upIsGood)
+    {
+        if (before <= 0) return new("");
+        var change = (now - before) / before;
+        var good = upIsGood ? change >= 0 : change <= 0;
+        return new($"<div class=\"small {(good ? "text-success" : "text-danger")}\">{(change >= 0 ? "▲" : "▼")} {Math.Abs(change):0%} vs last year</div>");
+    }
+}

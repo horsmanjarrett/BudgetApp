@@ -1,0 +1,29 @@
+@typeparam TItem
+@* Shows one page of Items at a time, with a pager under it. Usage:
+   <Paged Items="_rules" Context="page"><table>... @foreach (var r in page) { ... } ...</table></Paged>
+   Change ResetOn (e.g. a search box's text) to jump back to the first page. *@
+
+@{
+    var all = Items as IReadOnlyList<TItem> ?? Items.ToList();
+    var pages = Math.Max(1, (all.Count + _size - 1) / _size);
+    _page = Math.Min(_page, pages - 1);
+}
+@ChildContent(all.Skip(_page * _size).Take(_size).ToList())
+<Pager Total="all.Count" @bind-Page="_page" @bind-PageSize="_size" />
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<TItem> Items { get; set; } = [];
+    [Parameter, EditorRequired] public RenderFragment<IReadOnlyList<TItem>> ChildContent { get; set; } = default!;
+    /// <summary>Rows per page to start with; the pager lets people change it.</summary>
+    [Parameter] public int PageSize { get; set; } = 25;
+    [Parameter] public object? ResetOn { get; set; }
+
+    int _page, _size;
+    object? _lastReset;
+
+    protected override void OnParametersSet()
+    {
+        if (_size == 0) _size = PageSize;
+        if (!Equals(ResetOn, _lastReset)) { _page = 0; _lastReset = ResetOn; }
+    }
+}

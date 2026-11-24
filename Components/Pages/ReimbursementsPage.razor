@@ -1,0 +1,169 @@
+@page "/reimbursements"
+@inject IDbContextFactory<BudgetDb> DbFactory
+
+<PageTitle>Reimbursements</PageTitle>
+
+<h1>Reimbursements</h1>
+<p class="text-muted small">
+    Spending that a business pays you back for, such as work travel your employer covers. Mark a whole category here or on
+    <a href="categories">Categories</a>, or single transactions on <a href="transactions">Transactions</a>. When the business's
+    payment comes in, it's filed against what they owe, oldest first, in the same categories, so those budgets go up when you
+    spend and back down when you're paid back. Paybacks aren't counted as income.
+</p>
+
+@if (_message is not null) { <div class="alert alert-success py-2">@_message</div> }
+
+@foreach (var s in _status)
+{
+    var p = s.Payer;
+    <div class="card mb-3"><div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+            <div>
+                <h2 class="h5 mb-1">@p.Name</h2>
+                <div class="small text-muted">Payments containing <code>@p.MatchText</code> · categories: @(string.Join(", ", _cats.Where(c => c.ReimburserId == p.Id).Select(c => c.Name)) is { Length: > 0 } names ? names : "none (single transactions only)")</div>
+            </div>
+            <div class="text-end">
+                <div class="small text-muted">Still owes you</div>
+                <div class="fs-4 fw-bold num @(s.Owed > 0 ? "text-warning-emphasis" : "text-success")">@Fmt.Money(s.Owed)</div>
+                <div class="small text-muted">@Fmt.Money(s.Spent) spent · @Fmt.Money(s.Paid) paid back</div>
+            </div>
+        </div>
+
+        @if (s.Outstanding.Count > 0)
+        {
+            <h3 class="h6 mt-3">Waiting to be paid back</h3>
+            <Paged Items="s.Outstanding" Context="shown">
+            <div class="table-responsive"><table class="table table-sm mb-0">
+                <thead><tr><th>Date</th><th>Description</th><th>Category</th><th class="text-end">Amount</th><th class="text-end">Still owed</th></tr></thead>
+                <tbody>
+                @foreach (var o in shown)
+                {
+                    <tr><td class="text-nowrap">@o.Date.ToString("yyyy-MM-dd")</td><td>@o.Description</td><td class="small">@o.Category</td>
+                        <td class="text-end num">@Fmt.Money(o.Amount)</td><td class="text-end num fw-semibold">@Fmt.Money(o.StillOwed)</td></tr>
+                }
+                </tbody>
+            </table></div>
+            </Paged>
+        }
+        @if (s.Payments.Count > 0)
+        {
+            <details class="mt-3">
+                <summary class="small fw-semibold">Payments received (@s.Payments.Count)</summary>
+                <Paged Items="Enumerable.Reverse(s.Payments).ToList()" Context="shown">
+                <table class="table table-sm mb-0 mt-2">
+                    <tbody>
+                    @foreach (var x in shown)
+                    {
+                        <tr><td class="text-nowrap">@x.Date.ToString("yyyy-MM-dd")</td><td>@x.Description</td><td class="text-end num text-success">@Fmt.Money(x.Amount)</td></tr>
+                    }
+                    </tbody>
+                </table>
+                </Paged>
+            </details>
+        }
+
+        <details class="mt-3">
+            <summary class="small">Change or remove</summary>
+            <div class="row g-2 align-items-end mt-1">
+                <div class="col-sm-4"><label class="form-label small mb-0">Name</label><input class="form-control form-control-sm" value="@p.Name" @onchange="e => Save(p.Id, name: e.Value as string)" /></div>
+                <div class="col-sm-4"><label class="form-label small mb-0">Their payments contain</label><input class="form-control form-control-sm" value="@p.MatchText" @onchange="e => Save(p.Id, match: e.Value as string)" /></div>
+                <div class="col-sm-4"><label class="form-label small mb-0">Extra payments go to</label>
+                    <select class="form-select form-select-sm" value="@(p.CategoryId?.ToString() ?? "")" @onchange="e => Save(p.Id, category: (e.Value as string) ?? string.Empty)">
+                        <option value="">— their first category —</option>
+                        @foreach (var c in _cats.Where(c => c.Kind == CategoryKind.Expense)) { <option value="@c.Id">@c.Name</option> }
+                    </select></div>
+            </div>
+            @if (_confirmDelete == p.Id)
+            {
+                <button class="btn btn-sm btn-danger mt-2" @onclick="() => Delete(p.Id)">Remove @p.Name?</button>
+            }
+            else
+            {
+                <button class="btn btn-sm btn-link text-danger mt-2 px-0" @onclick="() => _confirmDelete = p.Id">Remove this business</button>
+            }
+        </details>
+    </div></div>
+}
+
+<div class="card mb-3"><div class="card-body">
+    <h2 class="h5">Add a business that pays you back</h2>
+    <div class="row g-2 align-items-end">
+        <div class="col-sm-3"><label class="form-label small mb-0">Name</label><input class="form-control" placeholder="e.g. ACME Corp" @bind="_name" /></div>
+        <div class="col-sm-3"><label class="form-label small mb-0">Their payments contain</label><input class="form-control" placeholder="e.g. ACME CORP EXP" @bind="_match" /></div>
+        <div class="col-sm-4"><label class="form-label small mb-0">Category they pay back (optional)</label>
+            <select class="form-select" @bind="_categoryId">
+                <option value="0">— single transactions only —</option>
+                @foreach (var c in _cats.Where(c => c.Kind == CategoryKind.Expense && c.ReimburserId is null)) { <option value="@c.Id">@c.Name</option> }
+            </select></div>
+        <div class="col-sm-2"><button class="btn btn-primary w-100" @onclick="Add">Add</button></div>
+    </div>
+    <p class="small text-muted mt-2 mb-0">"Their payments contain" is text from how the deposit shows on your statement (look at a past one on Transactions). Tip: make a category like "Work expenses" for everything they cover.</p>
+</div></div>
+
+@if (_status.Count > 0)
+{
+    <button class="btn btn-outline-primary btn-sm" @onclick="Match">Check for payments</button>
+    <span class="small text-muted ms-2">Runs automatically after each import.</span>
+}
+
+@code {
+    List<PayerStatus> _status = [];
+    List<Category> _cats = [];
+    string _name = "", _match = "";
+    int _categoryId;
+    int? _confirmDelete;
+    string? _message;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    async Task Load()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _cats = await db.Categories.AsNoTracking().OrderBy(c => c.Name).ToListAsync();
+        _status = await Reimbursements.StatusAsync(db);
+    }
+
+    async Task Add()
+    {
+        var (name, match) = (_name.Trim(), _match.Trim());
+        if (name.Length == 0 || match.Length == 0) { _message = null; return; }
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var p = new Reimburser { Name = name, MatchText = match, CategoryId = _categoryId > 0 ? _categoryId : null };
+        db.Reimbursers.Add(p);
+        await db.SaveChangesAsync();
+        if (_categoryId > 0) await db.Categories.Where(c => c.Id == _categoryId).ExecuteUpdateAsync(s => s.SetProperty(c => c.ReimburserId, p.Id));
+        var filed = await Reimbursements.MatchPaymentsAsync(db);
+        _message = $"Added {name}." + (filed > 0 ? $" Found {filed} payment(s) from them already." : "");
+        (_name, _match, _categoryId) = ("", "", 0);
+        await Load();
+    }
+
+    async Task Save(int id, string? name = null, string? match = null, string? category = null)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var p = await db.Reimbursers.FirstAsync(x => x.Id == id);
+        if (!string.IsNullOrWhiteSpace(name)) p.Name = name.Trim();
+        if (!string.IsNullOrWhiteSpace(match)) p.MatchText = match.Trim();
+        if (category is not null) p.CategoryId = int.TryParse(category, out var c) ? c : null;
+        await db.SaveChangesAsync();
+        if (match is not null) await Reimbursements.MatchPaymentsAsync(db);
+        await Load();
+    }
+
+    async Task Delete(int id)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        await Reimbursements.DeleteAsync(db, id);
+        _confirmDelete = null;
+        _message = "Removed.";
+        await Load();
+    }
+
+    async Task Match()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var n = await Reimbursements.MatchPaymentsAsync(db);
+        _message = n == 0 ? "No new payments found." : $"Filed {n} payment(s).";
+        await Load();
+    }
+}

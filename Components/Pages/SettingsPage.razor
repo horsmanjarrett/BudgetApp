@@ -1,0 +1,163 @@
+@page "/settings"
+@inject IDbContextFactory<BudgetDb> DbFactory
+@inject BackupService Backups
+@inject DataMode Mode
+@inject DbFactories Dbs
+
+<PageTitle>Settings</PageTitle>
+
+<h1>Settings</h1>
+
+<div class="row g-3">
+    <div class="col-xl-6">
+        <div class="card mb-3"><div class="card-body">
+            <h2 class="h5">Household</h2>
+            <p class="small text-muted">Names used for "Whose" on accounts, transactions, goals and TFSA/RRSP room.</p>
+            <div class="d-flex flex-wrap gap-2 align-items-end">
+                <div><label class="form-label small">Person A</label><input class="form-control" @bind="_nameA" /></div>
+                <div><label class="form-label small">Person B</label><input class="form-control" @bind="_nameB" /></div>
+                <button class="btn btn-primary" @onclick="SaveNames">Save</button>
+                @if (_namesSaved) { <span class="small text-success align-self-center">Saved ✓</span> }
+            </div>
+        </div></div>
+
+        <div class="card mb-3"><div class="card-body">
+            <h2 class="h5">Download your data</h2>
+            <ul class="mb-0">
+                <li><a href="export/budget.xlsx" target="_blank">Everything, as an Excel workbook</a> <span class="small text-muted">— transactions, accounts, budgets, bills, goals, TFSA/RRSP room, net worth, mortgage schedule, stocks</span></li>
+                <li><a href="year-end">Year-end summary</a> <span class="small text-muted">— with its own Excel download for tax time</span></li>
+            </ul>
+        </div></div>
+
+        <AccountCard />
+        @if (!Mode.IsDemo)
+        {
+            <PhoneAccessCard />
+        }
+    </div>
+
+    <div class="col-xl-6">
+        @if (Mode.IsDemo)
+        {
+            <div class="card mb-3"><div class="card-body">
+                <h2 class="h5">Demo data</h2>
+                <p class="small">You're looking at made-up numbers, kept in a separate demo database. Anything you change here only changes the demo.
+                    Sign out and sign in without "Show demo data" to see your own.</p>
+                <button class="btn btn-sm btn-outline-primary" disabled="@_resetting" @onclick="ResetDemo">@(_resetting ? "Resetting…" : "Reset demo data")</button>
+                @if (_demoMessage is not null) { <span class="small text-success ms-2">@_demoMessage</span> }
+            </div></div>
+        }
+        else
+        {
+            <div class="card mb-3"><div class="card-body">
+                <h2 class="h5">Backups</h2>
+                <p class="small text-muted">Copies the whole database, so everything is included: transactions, settings and receipts. Runs automatically while the app is open.</p>
+                <div class="d-flex flex-wrap gap-3 align-items-end mb-2">
+                    <label class="form-check"><input type="checkbox" class="form-check-input" @bind="_enabled" /> Back up automatically</label>
+                    <div><label class="form-label small mb-0">Every (days)</label><input type="number" min="1" class="form-control form-control-sm" style="width:6rem" @bind="_every" /></div>
+                    <div><label class="form-label small mb-0">Keep for (days)</label><input type="number" min="1" class="form-control form-control-sm" style="width:6rem" @bind="_keep" /></div>
+                </div>
+                <label class="form-label small mb-0">Folder</label>
+                <input class="form-control form-control-sm" placeholder="@_defaultFolder" @bind="_folder" />
+                <div class="form-text">Leave blank for the Backups folder next to your data. Any folder you can write to works, e.g. a OneDrive or USB drive folder.</div>
+                <div class="d-flex gap-2 mt-2">
+                    <button class="btn btn-sm btn-primary" @onclick="SaveBackupSettings">Save</button>
+                    <button class="btn btn-sm btn-outline-primary" disabled="@_backingUp" @onclick="BackUpNow">@(_backingUp ? "Backing up…" : "Back up now")</button>
+                </div>
+                @if (_backupMessage is not null) { <div class="small mt-2 @(_backupOk ? "text-success" : "text-danger")">@_backupMessage</div> }
+                @if (_lastError is not null && _backupMessage is null) { <div class="small mt-2 text-danger">Last automatic backup failed: @_lastError</div> }
+
+                <h3 class="h6 mt-3">Recent backups</h3>
+                <table class="table table-sm mb-2">
+                    <thead><tr><th>When</th><th>File</th><th class="text-end">Size</th></tr></thead>
+                    <tbody>
+                    @foreach (var b in _history)
+                    {
+                        <tr><td class="text-nowrap small">@b.Finished.ToString("yyyy-MM-dd HH:mm")</td><td class="small text-break">@b.File</td><td class="text-end small">@AttachmentService.SizeLabel(b.Size)</td></tr>
+                    }
+                    @if (_history.Count == 0) { <tr><td colspan="3" class="text-muted small">None yet.</td></tr> }
+                    </tbody>
+                </table>
+                <details class="small">
+                    <summary>How to restore a backup</summary>
+                    <p class="mt-2">Close the app first (close its window). Then copy the backup you want into <code>@Dbs.Folder</code>,
+                        delete <code>Budget.db</code> there (and <code>Budget.db-wal</code> / <code>Budget.db-shm</code> if present), and rename the copied backup to <code>Budget.db</code>. Start the app again.</p>
+                    <p class="mb-0">This replaces everything in the app with the backup's contents.</p>
+                </details>
+            </div></div>
+        }
+    </div>
+</div>
+
+@code {
+    string _nameA = "", _nameB = "";
+    bool _namesSaved;
+
+
+    bool _enabled = true, _backingUp, _backupOk;
+    int _every = 1, _keep = 30;
+    string? _folder, _defaultFolder, _backupMessage, _lastError;
+    List<BackupInfo> _history = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var people = await People.LoadAsync(db);
+        (_nameA, _nameB) = (people.A, people.B);
+
+
+        var s = await Backups.LoadSettingsAsync();
+        (_enabled, _folder, _every, _keep) = (s.Enabled, s.Folder, s.EveryDays, s.KeepDays);
+        try
+        {
+            _defaultFolder = await Backups.DefaultFolderAsync();
+            _history = await Backups.HistoryAsync();
+        }
+        catch (Exception ex) { _backupMessage = ex.Message; }
+        _lastError = await Backups.LastErrorAsync();
+    }
+
+    async Task SaveNames()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        await new People(string.IsNullOrWhiteSpace(_nameA) ? "Person A" : _nameA, string.IsNullOrWhiteSpace(_nameB) ? "Person B" : _nameB).SaveAsync(db);
+        _namesSaved = true;
+    }
+
+    bool _resetting;
+    string? _demoMessage;
+
+    /// <summary>Throws away the demo database's contents and generates fresh demo data.</summary>
+    async Task ResetDemo()
+    {
+        (_resetting, _demoMessage) = (true, null);
+        // Off the page's thread: it takes a few seconds and shouldn't freeze the page.
+        await Task.Run(async () =>
+        {
+            await using var db = await Dbs.Demo.CreateDbContextAsync();
+            await DemoData.ResetAsync(db);
+        });
+        (_resetting, _demoMessage) = (false, "Fresh demo data is ready.");
+    }
+
+    async Task SaveBackupSettings()
+    {
+        await Backups.SaveSettingsAsync(new BackupSettings(_enabled, _folder, Math.Max(1, _every), Math.Max(1, _keep)));
+        (_backupOk, _backupMessage) = (true, "Saved.");
+    }
+
+    async Task BackUpNow()
+    {
+        _backingUp = true;
+        _backupMessage = null;
+        try
+        {
+            await Backups.SaveSettingsAsync(new BackupSettings(_enabled, _folder, Math.Max(1, _every), Math.Max(1, _keep)));
+            var file = await Backups.BackUpNowAsync();
+            (_backupOk, _backupMessage) = (true, $"Backed up to {file}");
+            _history = await Backups.HistoryAsync();
+        }
+        catch (Exception ex) { (_backupOk, _backupMessage) = (false, "Backup failed: " + ex.Message); }
+        finally { _backingUp = false; }
+    }
+}

@@ -1,0 +1,8 @@
+@* A category name with its colour, as a small rounded label. *@
+
+<span class="cat-chip" style="--cat:@Color"><i aria-hidden="true"></i>@Name</span>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter] public string Color { get; set; } = CategoryColors.Uncategorized;
+}

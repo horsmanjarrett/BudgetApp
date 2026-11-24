@@ -1,0 +1,34 @@
+@* Every category in the range, including income, savings and transfers (see Reporting.CategoryTotals). *@
+
+<details class="card mb-3"><summary class="card-body py-2 fw-semibold">All categories (including income, savings and transfers)</summary>
+    <div class="card-body pt-0 table-responsive">
+        <Paged Items="Lines" Context="shown">
+        <table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Category</th><th class="text-end">#</th><th class="text-end">Total</th><th class="text-end">Share</th><th class="text-end">Per month</th></tr></thead>
+            <tbody>
+            @foreach (var l in shown)
+            {
+                <tr>
+                    <td><CatChip Name="@l.Name" Color="@(l.Key == 0 ? CategoryColors.Uncategorized : Colors.GetValueOrDefault(l.Key) ?? CategoryColors.Uncategorized)" /> <span class="small text-muted">@Fmt.Kind(l.Kind)</span></td>
+                    <td class="text-end num">@l.Count</td>
+                    <td class="text-end num">@Fmt.Money(l.Total)</td>
+                    <td class="text-end num">@(l.Share is { } s ? s.ToString("0.0%") : "")</td>
+                    <td class="text-end num">@Fmt.Money(l.Total / Months)</td>
+                </tr>
+            }
+            @if (Lines.Count == 0)
+            {
+                <tr><td colspan="5" class="text-muted">No transactions match.</td></tr>
+            }
+            </tbody>
+        </table>
+        </Paged>
+    </div>
+</details>
+
+@code {
+    [Parameter] public IReadOnlyList<CategoryTotal> Lines { get; set; } = [];
+    /// <summary>Months in the range, for the per-month column.</summary>
+    [Parameter] public int Months { get; set; } = 1;
+    [Parameter] public IReadOnlyDictionary<int, string> Colors { get; set; } = new Dictionary<int, string>();
+}

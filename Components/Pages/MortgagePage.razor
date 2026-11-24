@@ -1,0 +1,158 @@
+@page "/mortgage"
+@inject IDbContextFactory<BudgetDb> DbFactory
+
+<PageTitle>Mortgage</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+    <h1 class="mb-0">@(_m?.Name ?? "Mortgage")</h1>
+    @if (_m is not null && !_editing)
+    {
+        <button class="btn btn-outline-primary btn-sm" @onclick="() => _editing = true">Edit mortgage details</button>
+    }
+</div>
+
+@if (_loading)
+{
+    <p class="text-muted">Loading…</p>
+}
+else if (_editing || _m is null)
+{
+    <MortgageForm Existing="_m" OnSaved="Saved" OnCancel="() => _editing = false" />
+}
+else if (_m is not null && _base is not null)
+{
+    var next = _base.NextOnOrAfter(Today);
+    var payoff = _base.PayoffDate;
+    <h2 class="section-title">Actual numbers <span>your mortgage as it is today; change these with “Edit mortgage details”</span></h2>
+    <div class="tiles">
+        <div class="tile">
+            <div class="label">Interest rate</div>
+            <div class="value">@_m.AnnualRatePct.ToString("0.00")%</div>
+            <div class="small text-muted">@_m.RateType · compounded @(_m.Compounding == Compounding.SemiAnnual ? "semi-annually" : "monthly")</div>
+        </div>
+        <div class="tile">
+            <div class="label">Next payment · @(next?.Date.ToString("MMM d") ?? "—")</div>
+            <div class="value">@Fmt.Money(next?.Payment)</div>
+            <div class="small"><span class="text-danger-emphasis">@Fmt.Money(next?.Interest) interest</span> · <span class="text-success">@Fmt.Money(next?.Principal) principal</span></div>
+        </div>
+        <div class="tile">
+            <div class="label">Balance today (est.)</div>
+            <div class="value">@Fmt.Money(_base.BalanceOn(Today))</div>
+            <div class="small text-muted">@(_m.KnownBalance is not null ? $"from statement of {_m.KnownBalanceDate:MMM d, yyyy}" : "projected from the start of the term")</div>
+        </div>
+        <div class="tile">
+            <div class="label">Renewal</div>
+            <div class="value">@_m.RenewalDate.ToString("MMM d, yyyy")</div>
+            <div class="small text-muted">@(_m.RenewalDate >= Today ? $"in {MortgageMath.Span(Today, _m.RenewalDate)}" : "date has passed — update the term")
+                · balance then @Fmt.Money(_base.BalanceOn(_m.RenewalDate))</div>
+        </div>
+        <div class="tile">
+            <div class="label">Paid off at this rate</div>
+            <div class="value">@(payoff?.ToString("MMM yyyy") ?? "Never")</div>
+            <div class="small text-muted">@(payoff is { } p ? $"in {MortgageMath.Span(Today, p)}" : "payment doesn't cover the interest")</div>
+        </div>
+    </div>
+
+    <div class="tiles">
+        <div class="tile"><div class="label">Interest this term so far</div><div class="value">@Fmt.Money(_term.InterestBetween(_m.TermStartDate, Today))</div>
+            <div class="small text-muted">since @_m.TermStartDate.ToString("MMM d, yyyy")</div></div>
+        <div class="tile"><div class="label">Interest in @Today.Year</div><div class="value">@Fmt.Money(_term.InterestBetween(new DateOnly(Today.Year, 1, 1), Today) + _base.InterestBetween(Today.AddDays(1), new DateOnly(Today.Year, 12, 31)))</div>
+            <div class="small text-muted">@Fmt.Money(_term.InterestBetween(new DateOnly(Today.Year, 1, 1), Today)) paid so far</div></div>
+        <div class="tile"><div class="label">Interest left this term</div><div class="value">@Fmt.Money(_base.InterestBetween(Today.AddDays(1), _m.RenewalDate))</div>
+            <div class="small text-muted">to renewal</div></div>
+        <div class="tile"><div class="label">Interest left in total</div><div class="value">@Fmt.Money(_base.InterestBetween(Today.AddDays(1), DateOnly.MaxValue))</div>
+            <div class="small text-muted">if the rate never changes</div></div>
+        @if (_importedPayments.Count > 0)
+        {
+            <div class="tile"><div class="label">Mortgage payments imported in @Today.Year</div><div class="value">@Fmt.Money(_importedPayments.Total)</div>
+                <div class="small text-muted">@_importedPayments.Count payment(s) from your bank statements</div></div>
+        }
+    </div>
+
+    <div class="card mb-3"><div class="card-body">
+        <h2 class="h5 mb-1">Balance until it's paid off</h2>
+        <p class="small text-muted mb-2">Your actual plan: @Fmt.Money(_m.PaymentAmount) @MortgageMath.FrequencyLabel(_m.Frequency).ToLowerInvariant() at @_m.AnnualRatePct.ToString("0.00")%, with no changes. Hover for the balance in any month.</p>
+        <LineChart Xs="_actualXs" Series="_actualSeries" Markers="_markers" Label="Projected mortgage balance" />
+    </div></div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-lg-6">
+            <div class="card h-100"><div class="card-body table-responsive">
+                <h2 class="h5">Next payments</h2>
+                <table class="table table-sm mb-0">
+                    <thead><tr><th>Date</th><th class="text-end">Payment</th><th class="text-end">Interest</th><th class="text-end">Principal</th><th class="text-end">Balance after</th></tr></thead>
+                    <tbody>
+                    @foreach (var r in _base.Rows.Where(r => r.Date >= Today).Take(8))
+                    {
+                        <tr><td class="text-nowrap">@r.Date.ToString("ddd MMM d")</td><td class="text-end num">@Fmt.Money(r.Payment)</td>
+                            <td class="text-end num">@Fmt.Money(r.Interest)</td><td class="text-end num">@Fmt.Money(r.Principal)</td><td class="text-end num">@Fmt.Money(r.Balance)</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div></div>
+        </div>
+        <div class="col-lg-6">
+            <div class="card h-100"><div class="card-body table-responsive">
+                <h2 class="h5">Year by year</h2>
+                <div style="max-height: 320px; overflow-y: auto">
+                <table class="table table-sm mb-0">
+                    <thead><tr><th>Year</th><th class="text-end">Interest</th><th class="text-end">Principal</th><th class="text-end">Balance at year end</th></tr></thead>
+                    <tbody>
+                    @foreach (var y in _base.Rows.Where(r => r.Date >= Today).GroupBy(r => r.Date.Year))
+                    {
+                        <tr><td>@y.Key</td><td class="text-end num">@Fmt.Money(y.Sum(r => r.Interest))</td><td class="text-end num">@Fmt.Money(y.Sum(r => r.Principal))</td><td class="text-end num">@Fmt.Money(y.Last().Balance)</td></tr>
+                    }
+                    </tbody>
+                </table>
+                </div>
+            </div></div>
+        </div>
+    </div>
+
+
+    <h2 class="section-title" id="what-if">What if… <span>play with the numbers; your actual mortgage isn't changed</span></h2>
+    <MortgageWhatIf Mortgage="_m" Actual="_base" />
+}
+
+@code {
+    bool _loading = true, _editing;
+    Mortgage? _m;
+    Schedule? _base;
+    /// <summary>The term projected from its starting balance, for interest charged so far (independent of the statement anchor).</summary>
+    Schedule _term = new([], 0, Today, false);
+    (int Count, decimal Total) _importedPayments;
+    List<DateOnly> _actualXs = [];
+    List<LineSeries> _actualSeries = [];
+    List<(DateOnly, string)> _markers = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _m = await db.Mortgages.AsNoTracking().OrderBy(m => m.Id).FirstOrDefaultAsync() is { } m ? MortgageMath.Tidy(m) : null;
+        var yearStart = new DateOnly(Today.Year, 1, 1);
+        var mortgageAccounts = db.Accounts.Where(a => a.Role == AccountRole.Mortgage).Select(a => a.Id);
+        var payments = await db.Transactions
+            .Where(t => t.Date >= yearStart && t.Amount < 0 && t.Category != null && t.Category.Role == CategoryRole.Mortgage && !mortgageAccounts.Contains(t.AccountId))
+            .Select(t => t.Amount).ToListAsync();
+        _importedPayments = (payments.Count, -payments.Sum());
+        Project();
+        _loading = false;
+    }
+
+    void Saved(Mortgage m)
+    {
+        (_m, _editing) = (m, false);
+        Project();
+    }
+
+    void Project()
+    {
+        if (_m is null) return;
+        _base = MortgageMath.Project(_m);
+        _term = MortgageMath.Project(_m, fromTermStart: true);
+        _markers = [(Today, "Today")];
+        if (_m.RenewalDate > Today) _markers.Add((_m.RenewalDate, "Renewal"));
+        _actualXs = MortgageMath.ChartMonths(_base.PayoffDate);
+        _actualSeries = [new("Actual", "var(--viz-balance)", _actualXs.Select(_base.ChartBalance).ToList())];
+    }
+}

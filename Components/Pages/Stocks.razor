@@ -1,0 +1,364 @@
+@page "/stocks"
+@inject IDbContextFactory<BudgetDb> DbFactory
+@inject PriceService Prices
+
+<PageTitle>Stocks</PageTitle>
+
+<h1>Stock trades</h1>
+
+<div class="card mb-3"><div class="card-body">
+    <h2 class="h5">Record a trade</h2>
+    <div class="filters">
+        <div><label class="form-label small">Date</label><input type="date" class="form-control" @bind="_new.TradeDate" /></div>
+        <div><label class="form-label small">Symbol</label><input class="form-control" style="width:110px" placeholder="e.g. RY.TO" @bind="_new.Symbol" /></div>
+        <div>
+            <label class="form-label small">Side</label>
+            <select class="form-select" @bind="_new.Side"><option value="@TradeSide.Buy">Buy</option><option value="@TradeSide.Sell">Sell</option></select>
+        </div>
+        <div><label class="form-label small">Shares</label><input type="number" step="any" class="form-control" style="width:110px" @bind="_new.Quantity" /></div>
+        <div><label class="form-label small">Price / share</label><input type="number" step="any" class="form-control" style="width:120px" @bind="_new.Price" /></div>
+        <div><label class="form-label small">Fees</label><input type="number" step="any" class="form-control" style="width:90px" @bind="_new.Fees" /></div>
+        <div>
+            <label class="form-label small">Currency</label>
+            <select class="form-select" @bind="_new.Currency"><option>CAD</option><option>USD</option></select>
+        </div>
+        <div><label class="form-label small">Account</label><input class="form-control" style="width:120px" placeholder="TFSA, RRSP…" @bind="_new.Account" /></div>
+        <div><label class="form-label small">Notes</label><input class="form-control" @bind="_new.Notes" /></div>
+        <div class="align-self-end"><button class="btn btn-primary" @onclick="AddTrade">Add trade</button></div>
+    </div>
+    @if (_error is not null) { <div class="text-danger mt-2">@_error</div> }
+</div></div>
+
+<div class="card mb-3"><div class="card-body">
+    <h2 class="h5">Import trades from your broker</h2>
+    <p class="small text-muted mb-2">
+        In your broker's website, export the account's <b>activity</b> or <b>transaction history</b> as CSV or Excel
+        (RBC Direct Investing, Questrade, Wealthsimple and most others work), then pick the file. Only buys and sells are
+        imported (dividend reinvestments count as buys); you'll see everything before it's saved, and trades already here are skipped.
+    </p>
+    <div class="filters mb-0">
+        <div><InputFile OnChange="OnTradeFile" accept=".csv,.xlsx" class="form-control" /></div>
+        <div><label class="form-label small mb-0">Account, if the file doesn't say</label><input class="form-control" style="width:150px" placeholder="TFSA, RRSP…" @bind="_importAccount" /></div>
+        <label class="form-check align-self-end mb-2" title="Yahoo needs .TO on Toronto symbols to find prices (RY becomes RY.TO)">
+            <input type="checkbox" class="form-check-input" @bind="_yahooSymbols" @bind:after="ParseImport" /> Add .TO to Canadian symbols for live prices
+        </label>
+    </div>
+    @if (_importError is not null) { <div class="alert alert-danger py-2 mt-2 mb-0">@_importError</div> }
+    @if (_importMessage is not null) { <div class="alert alert-success py-2 mt-2 mb-0">@_importMessage</div> }
+    @if (_preview is { } pv)
+    {
+        var fresh = pv.Count(x => x.IsNew);
+        <p class="mt-3 mb-2">
+            <b>@_importFileName</b>: <b>@fresh new trade@(fresh == 1 ? "" : "s")</b>@(pv.Count > fresh ? $", {pv.Count - fresh} already recorded" : "")@(_skipped.Count > 0 ? $"; skipped {string.Join(", ", _skipped.OrderByDescending(k => k.Value).Select(k => $"{k.Key} ×{k.Value}"))}" : "").
+        </p>
+        @foreach (var w in _importWarnings) { <div class="small text-warning-emphasis mb-1">@w</div> }
+        <Paged Items="pv" Context="shown">
+        <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Date</th><th>Symbol</th><th>Side</th><th class="text-end">Shares</th><th class="text-end">Price</th><th class="text-end">Fees</th><th class="text-end">Total</th><th>Account</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var (t, isNew) in shown)
+            {
+                <tr class="@(isNew ? "" : "text-muted")">
+                    <td class="text-nowrap">@t.Date.ToString("yyyy-MM-dd")</td>
+                    <td><b>@t.Symbol</b><div class="small text-muted">@t.Description</div></td>
+                    <td><span class="badge @(t.Side == TradeSide.Buy ? "text-bg-primary" : "text-bg-secondary")">@t.Side</span></td>
+                    <td class="text-end num">@t.Quantity.ToString("0.####")</td>
+                    <td class="text-end num">@Fmt.Money(t.Price)</td>
+                    <td class="text-end num">@Fmt.Money(t.Fees)</td>
+                    <td class="text-end num">@Fmt.Money(t.Quantity * t.Price + (t.Side == TradeSide.Buy ? t.Fees : -t.Fees)) <span class="small text-muted">@t.Currency</span></td>
+                    <td class="small">@(t.Account ?? NullIfBlank(_importAccount) ?? "—")</td>
+                    <td class="small">@(isNew ? "New" : "Already recorded")</td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+        </Paged>
+        <div class="d-flex gap-2 mt-2">
+            <button class="btn btn-primary" disabled="@(fresh == 0)" @onclick="ImportTrades">Import @fresh trade@(fresh == 1 ? "" : "s")</button>
+            <button class="btn btn-outline-secondary" @onclick="ClearImport">Cancel</button>
+        </div>
+    }
+</div></div>
+
+<div class="card mb-3"><div class="card-body table-responsive">
+    <div class="d-flex flex-wrap justify-content-between align-items-center">
+        <h2 class="h5">Positions</h2>
+        <div class="d-flex gap-3 align-items-center">
+            <label class="form-check small mb-0"><input type="checkbox" class="form-check-input" @bind="_showClosed" /> Show closed positions</label>
+            <button class="btn btn-sm btn-primary" disabled="@_refreshing" @onclick="() => Refresh(all: true)">@(_refreshing ? "Fetching prices…" : "Refresh prices")</button>
+        </div>
+    </div>
+    <p class="small text-muted">
+        Prices come from Yahoo Finance (may be delayed ~15 minutes) and refresh automatically when this page opens. Use Yahoo's symbols: <b>RY.TO</b> for TSX, <b>AAPL</b> for US. You can also type a price in by hand. <b>Annual return</b> is the money-weighted return per year
+        across all your buys and sells of that symbol (like Excel's XIRR). Cost uses average cost (ACB), including fees.
+    </p>
+    @if (_priceMessage is not null) { <div class="alert alert-warning py-2">@_priceMessage</div> }
+    <table class="table table-sm align-middle">
+        <thead><tr>
+            <th>Symbol</th><th class="text-end">Shares</th><th class="text-end">Avg cost</th><th class="text-end">Cost basis</th>
+            <th>Current price</th><th class="text-end">Market value</th><th class="text-end">Unrealized</th>
+            <th class="text-end">Realized</th><th class="text-end">Annual return</th>
+        </tr></thead>
+        <tbody>
+        @foreach (var p in _positions.Where(p => _showClosed || p.Shares > 0))
+        {
+            <tr @key="p.Symbol">
+                <td><b>@p.Symbol</b> <span class="small text-muted">@p.Currency · since @p.FirstTrade.ToString("yyyy-MM-dd")</span></td>
+                <td class="text-end num">@p.Shares.ToString("0.####")</td>
+                <td class="text-end num">@Fmt.Money(p.AcbPerShare)</td>
+                <td class="text-end num">@Fmt.Money(p.Acb)</td>
+                <td>
+                    <div class="input-group input-group-sm" style="width:190px">
+                        <input type="number" step="any" class="form-control" value="@p.Price?.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" @onchange="e => _priceEdits[p.Symbol] = e.Value as string" />
+                        <button class="btn btn-outline-secondary" @onclick="() => SavePrice(p.Symbol)">Save</button>
+                    </div>
+                    @if (_prices.GetValueOrDefault(p.Symbol) is { } sp)
+                    {
+                        <div class="small text-muted">@(sp.Source == "Yahoo" ? $"Yahoo · {sp.UpdatedAt:MMM d h:mm tt}" : $"Manual · {sp.AsOf:yyyy-MM-dd}")</div>
+                        @if (sp.Currency is { } cur && cur != p.Currency)
+                        {
+                            <div class="small text-danger">Price is in @cur but trades are in @p.Currency</div>
+                        }
+                    }
+                </td>
+                <td class="text-end num">@Fmt.Money(p.MarketValue)</td>
+                <td class="text-end num @Sign(p.Unrealized)">@Fmt.Money(p.Unrealized)<div class="small">@Fmt.Pct(p.UnrealizedPct)</div></td>
+                <td class="text-end num @Sign(p.Realized)">@Fmt.Money(p.Realized)</td>
+                <td class="text-end num @Sign((decimal?)p.AnnualizedReturn)">@Fmt.Pct(p.AnnualizedReturn)</td>
+            </tr>
+        }
+        @if (_positions.Count == 0)
+        {
+            <tr><td colspan="9" class="text-muted">No trades yet.</td></tr>
+        }
+        </tbody>
+    </table>
+</div></div>
+
+<div class="card"><div class="card-body table-responsive">
+    <h2 class="h5">All trades</h2>
+    <p class="small text-muted">“Since trade” compares today's saved price with the trade price; “per year” is that change compounded annually (shown after 3 months).</p>
+    <Paged Items="_trades" Context="shown">
+    <table class="table table-sm align-middle">
+        <thead><tr>
+            <th>Date</th><th>Symbol</th><th>Side</th><th class="text-end">Shares</th><th class="text-end">Price</th><th class="text-end">Fees</th>
+            <th class="text-end">Total</th><th>Account</th><th class="text-end">Held</th><th class="text-end">Since trade</th><th class="text-end">Per year</th><th></th>
+        </tr></thead>
+        <tbody>
+        @foreach (var v in shown)
+        {
+            var t = v.Trade;
+            <tr @key="t.Id">
+                <td class="text-nowrap">@t.TradeDate.ToString("yyyy-MM-dd")</td>
+                <td><b>@t.Symbol</b></td>
+                <td><span class="badge @(t.Side == TradeSide.Buy ? "text-bg-primary" : "text-bg-secondary")">@t.Side</span></td>
+                <td class="text-end num">@t.Quantity.ToString("0.####")</td>
+                <td class="text-end num">@Fmt.Money(t.Price)</td>
+                <td class="text-end num">@Fmt.Money(t.Fees)</td>
+                <td class="text-end num">@Fmt.Money(v.Total) <span class="small text-muted">@t.Currency</span></td>
+                <td class="small">@t.Account @if (!string.IsNullOrEmpty(t.Notes)) { <div class="text-muted">@t.Notes</div> }</td>
+                <td class="text-end num small">@HeldLabel(v.Years)</td>
+                <td class="text-end num @Sign(v.ChangePct)">@Fmt.Pct(v.ChangePct)</td>
+                <td class="text-end num @Sign((decimal?)v.PerYear)">@Fmt.Pct(v.PerYear)</td>
+                <td>
+                    @if (_confirmDelete == t.Id)
+                    {
+                        <button class="btn btn-sm btn-danger" @onclick="() => Delete(t.Id)">Delete?</button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-sm btn-link text-danger" @onclick="() => _confirmDelete = t.Id">Delete</button>
+                    }
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+    </Paged>
+</div></div>
+
+@code {
+    StockTrade _new = NewTrade();
+    string? _error;
+    bool _showClosed;
+    int? _confirmDelete;
+    List<Position> _positions = [];
+    List<TradeView> _trades = [];
+    readonly Dictionary<string, string?> _priceEdits = [];
+    Dictionary<string, SymbolPrice> _prices = [];
+    bool _refreshing;
+    string? _priceMessage;
+
+    static StockTrade NewTrade() => new() { TradeDate = Today, Side = TradeSide.Buy, Currency = "CAD" };
+
+    // Importing a broker's export: the file is kept so the preview can be redone (e.g. with .TO switched off).
+    byte[]? _importData;
+    string _importFileName = "", _importAccount = "";
+    bool _yahooSymbols = true;
+    List<(ParsedTrade Trade, bool IsNew)>? _preview;
+    Dictionary<string, int> _skipped = [];
+    List<string> _importWarnings = [];
+    string? _importError, _importMessage;
+
+    static string? NullIfBlank(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    async Task OnTradeFile(InputFileChangeEventArgs e)
+    {
+        (_importError, _importMessage) = (null, null);
+        using var ms = new MemoryStream();
+        await e.File.OpenReadStream(maxAllowedSize: 20 * 1024 * 1024).CopyToAsync(ms);
+        (_importData, _importFileName) = (ms.ToArray(), e.File.Name);
+        await ParseImport();
+    }
+
+    async Task ParseImport()
+    {
+        if (_importData is null) return;
+        try
+        {
+            var file = TradeImport.Parse(_importData, _yahooSymbols);
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var existing = await db.StockTrades.AsNoTracking().ToListAsync();
+            var fresh = TradeImport.NewOnly(file.Trades, existing);
+            // Mark each row new or already recorded (identical trades are counted, not matched by position).
+            var left = fresh.GroupBy(t => t).ToDictionary(g => g.Key, g => g.Count());
+            _preview = file.Trades.OrderByDescending(t => t.Date).Select(t =>
+            {
+                var isNew = left.GetValueOrDefault(t) > 0;
+                if (isNew) left[t]--;
+                return (t, isNew);
+            }).ToList();
+            _skipped = file.Skipped;
+            _importWarnings = OversoldWarnings(existing, fresh);
+            _importError = file.Trades.Count == 0 ? "No buys or sells found in that file." : null;
+        }
+        catch (FormatException ex) { (_preview, _importError) = (null, ex.Message); }
+    }
+
+    /// <summary>Symbols where, with these trades added, more shares are sold than were ever bought (older history is missing).</summary>
+    static List<string> OversoldWarnings(List<StockTrade> existing, List<ParsedTrade> fresh) =>
+        existing.Select(t => (t.TradeDate, t.Symbol, Shares: t.Side == TradeSide.Buy ? t.Quantity : -t.Quantity))
+            .Concat(fresh.Select(t => (TradeDate: t.Date, t.Symbol, Shares: t.Side == TradeSide.Buy ? t.Quantity : -t.Quantity)))
+            .GroupBy(x => x.Symbol)
+            .Where(g => g.OrderBy(x => x.TradeDate).ThenByDescending(x => x.Shares).Aggregate((Held: 0m, Low: 0m), (a, x) => (a.Held + x.Shares, Math.Min(a.Low, a.Held + x.Shares))).Low < -0.0001m)
+            .Select(g => $"{g.Key}: more shares sold than bought. Import older history too (or record the buy) so its cost and gains are right.")
+            .ToList();
+
+    async Task ImportTrades()
+    {
+        if (_preview is null) return;
+        var fresh = _preview.Where(x => x.IsNew).Select(x => x.Trade).ToList();
+        await using var db = await DbFactory.CreateDbContextAsync();
+        db.StockTrades.AddRange(fresh.Select(t => new StockTrade
+        {
+            TradeDate = t.Date, Symbol = t.Symbol, Side = t.Side, Quantity = t.Quantity, Price = t.Price, Fees = t.Fees, Currency = t.Currency,
+            Account = t.Account ?? NullIfBlank(_importAccount),
+            Notes = $"Imported from {_importFileName}" is var n && n.Length > 200 ? n[..200] : n,
+        }));
+        await db.SaveChangesAsync();
+        _importMessage = $"Imported {fresh.Count} trade{(fresh.Count == 1 ? "" : "s")} from {_importFileName}.";
+        ClearImport(keepMessage: true);
+        await Load();
+        await Refresh(all: false);
+    }
+
+    void ClearImport() => ClearImport(keepMessage: false);
+
+    void ClearImport(bool keepMessage)
+    {
+        (_importData, _preview, _importError, _skipped, _importWarnings) = (null, null, null, [], []);
+        if (!keepMessage) _importMessage = null;
+    }
+
+    protected override Task OnInitializedAsync() => Load();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Fetch after the page shows so it never waits on the network.
+        if (firstRender) await Refresh(all: false);
+    }
+
+    async Task Load()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var trades = await db.StockTrades.AsNoTracking().ToListAsync();
+        _prices = await db.SymbolPrices.AsNoTracking().ToDictionaryAsync(p => p.Symbol);
+        _positions = Portfolio.Positions(trades, _prices, Today);
+        _trades = trades.OrderByDescending(t => t.TradeDate).ThenByDescending(t => t.Id)
+            .Select(t => Portfolio.View(t, _prices, Today)).ToList();
+    }
+
+    /// <param name="all">false = only symbols with no price or a Yahoo price older than 30 minutes (keeps manual prices).</param>
+    async Task Refresh(bool all)
+    {
+        var symbols = _positions.Select(p => p.Symbol)
+            .Where(s => all || _prices.GetValueOrDefault(s) is not { } p || (p.Source == "Yahoo" && p.UpdatedAt < DateTime.Now.AddMinutes(-30)))
+            .ToList();
+        if (symbols.Count == 0) return;
+
+        _refreshing = true; _priceMessage = null;
+        StateHasChanged();
+        try
+        {
+            var r = await Prices.RefreshAsync(symbols);
+            _priceMessage = r.Failed.Count == 0 ? null
+                : $"Couldn't get a price for {string.Join(", ", r.Failed)}. Check the symbol uses Yahoo's format (e.g. RY.TO), or enter the price by hand.";
+            await Load();
+        }
+        finally { _refreshing = false; StateHasChanged(); }
+    }
+
+    async Task AddTrade()
+    {
+        _new.Symbol = _new.Symbol.Trim().ToUpperInvariant();
+        _error = _new switch
+        {
+            { Symbol.Length: 0 } => "Enter a symbol.",
+            { Quantity: <= 0 } => "Shares must be more than 0.",
+            { Price: <= 0 } => "Price must be more than 0.",
+            { Fees: < 0 } => "Fees can't be negative.",
+            _ => null,
+        };
+        if (_error is null && _new.Side == TradeSide.Sell)
+        {
+            var held = _positions.FirstOrDefault(p => p.Symbol == _new.Symbol)?.Shares ?? 0;
+            if (_new.Quantity > held) _error = $"You only hold {held:0.####} shares of {_new.Symbol}. Record the buy first.";
+        }
+        if (_error is not null) return;
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        db.StockTrades.Add(_new);
+        await db.SaveChangesAsync();
+        var isNewSymbol = !_prices.ContainsKey(_new.Symbol);
+        _new = NewTrade();
+        await Load();
+        if (isNewSymbol) await Refresh(all: false);
+    }
+
+    async Task SavePrice(string symbol)
+    {
+        if (!_priceEdits.TryGetValue(symbol, out var text) || !decimal.TryParse(text, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var price) || price <= 0) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var p = await db.SymbolPrices.FindAsync(symbol);
+        if (p is null) db.SymbolPrices.Add(p = new SymbolPrice { Symbol = symbol });
+        p.Price = price;
+        p.AsOf = Today;
+        p.Source = "Manual";
+        p.Currency = null;
+        p.UpdatedAt = DateTime.Now;
+        await db.SaveChangesAsync();
+        _priceEdits.Remove(symbol);
+        await Load();
+    }
+
+    async Task Delete(int id)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        await db.StockTrades.Where(t => t.Id == id).ExecuteDeleteAsync();
+        _confirmDelete = null;
+        await Load();
+    }
+
+    static string Sign(decimal? v) => v is null or 0 ? "" : v > 0 ? "text-success" : "text-danger";
+    static string HeldLabel(double years) => years >= 1 ? $"{years:0.0} yr" : $"{Math.Max(0, (int)Math.Round(years * 12))} mo";
+}

@@ -1,0 +1,61 @@
+@* How close chequing got to zero in each pay period: is the cushion before payday growing or shrinking? *@
+
+<div class="card mb-3"><div class="card-body">
+    <h2 class="h5 mb-1">Lowest balance each pay period</h2>
+    @if (_points.Count == 0)
+    {
+        <p class="text-muted mb-0">No chequing account with transactions yet.</p>
+    }
+    else
+    {
+        <p class="small text-muted mb-2">
+            The lowest end-of-day balance of @string.Join(" + ", _accounts.Select(a => a.Name)) in each pay period, usually just before payday.
+            @if (_accounts.Any(a => a.KnownBalance is null)) { <span class="text-warning-emphasis">Without a known balance (set one on <a href="accounts">Accounts</a>) these start from $0.</span> }
+        </p>
+        @if (_points.Count >= 6)
+        {
+            var n = Math.Min(6, _points.Count / 2);
+            var recent = _points.TakeLast(n).Average(p => p.Lowest);
+            var before = _points.SkipLast(n).TakeLast(n).Average(p => p.Lowest);
+            <p class="summary-main mb-2">
+                Over the last @n pay periods the low point averaged <b>@Fmt.Money(recent)</b>,
+                <b class="@(recent >= before ? "amt-good" : "amt-bad")">@Fmt.Money(Math.Abs(recent - before)) @(recent >= before ? "more" : "less")</b>
+                than the @n before.
+                @if (_points.Count(p => p.Lowest < 0) is var under and > 0) { <span>Below zero in <b class="amt-bad">@under</b> period@(under == 1 ? "" : "s").</span> }
+            </p>
+        }
+        <LineChart Xs="_points.Select(p => p.On).ToList()" Series="_series" Label="Lowest balance each pay period" XFormat="MMM d" />
+        <details class="mt-2">
+            <summary class="small">Show as table</summary>
+            <Paged Items="Enumerable.Reverse(_points).ToList()" Context="shown">
+            <table class="table table-sm mb-0 mt-2">
+                <thead><tr><th>Pay period</th><th>Lowest on</th><th class="text-end">Balance</th></tr></thead>
+                <tbody>
+                @foreach (var p in shown)
+                {
+                    <tr><td>@p.Period.Label</td><td>@p.On.ToString("ddd MMM d")</td><td class="text-end num @(p.Lowest < 0 ? "text-danger fw-semibold" : "")">@Fmt.Money(p.Lowest)</td></tr>
+                }
+                </tbody>
+            </table>
+            </Paged>
+        </details>
+    }
+</div></div>
+
+@code {
+    [Parameter, EditorRequired] public HistoryData Data { get; set; } = default!;
+
+    List<Account> _accounts = [];
+    List<LowPoint> _points = [];
+    List<LineSeries> _series = [];
+
+    protected override void OnParametersSet()
+    {
+        var used = Data.RawRows.Select(r => r.AccountId).ToHashSet();
+        _accounts = Data.Accounts.Where(a => a.Role == AccountRole.Chequing && used.Contains(a.Id)).ToList();
+        if (_accounts.Count == 0) _accounts = Data.Accounts.Where(a => AccountRoles.IsCash(a.Role) && used.Contains(a.Id)).ToList();
+        var periods = Data.Calendar.Buckets(PeriodType.PayPeriod, Data.First, Today).Where(p => p.Start >= Data.First).ToList();
+        _points = History.LowestPerPeriod(Data.RawRows, _accounts, periods, Today);
+        _series = [new LineSeries("Lowest balance", "var(--viz-balance)", _points.Select(p => (decimal?)p.Lowest).ToList())];
+    }
+}

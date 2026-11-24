@@ -1,0 +1,308 @@
+@page "/transactions"
+@inject IDbContextFactory<BudgetDb> DbFactory
+@inject TransactionService Tx
+@inject AttachmentService Files
+
+<PageTitle>Transactions</PageTitle>
+
+<h1>Transactions</h1>
+
+<div class="filters">
+    <div><label class="form-label small">From</label><input type="date" class="form-control" @bind="From" @bind:after="Reload" /></div>
+    <div><label class="form-label small">To</label><input type="date" class="form-control" @bind="To" @bind:after="Reload" /></div>
+    <div><label class="form-label small">Search</label><input type="search" class="form-control" placeholder="Description or merchant" @bind="Search" @bind:event="oninput" @bind:after="Reload" /></div>
+    <div>
+        <label class="form-label small">Account</label>
+        <select class="form-select" @bind="AccountId" @bind:after="Reload">
+            <option value="0">All accounts</option>
+            @foreach (var a in _accounts) { <option value="@a.Id">@a.Name</option> }
+        </select>
+    </div>
+    <div>
+        <label class="form-label small">Category</label>
+        <select class="form-select" @bind="CategoryFilter" @bind:after="Reload">
+            <option value="-1">All categories</option>
+            <option value="0">Uncategorized</option>
+            @foreach (var c in _cats) { <option value="@c.Id">@c.Name</option> }
+        </select>
+    </div>
+    <div class="form-check align-self-end mb-2">
+        <input type="checkbox" class="form-check-input" id="review" @bind="Review" @bind:after="Reload" />
+        <label class="form-check-label" for="review">Needs review only</label>
+    </div>
+</div>
+
+@if (_change is { OthersChanged: > 0 } ch)
+{
+    <div class="alert alert-info d-flex flex-wrap gap-2 align-items-center py-2">
+        <span>Also set <b>@ch.CategoryName</b> on @ch.OthersChanged other <b>@ch.MerchantKey</b> transaction(s), so they all match.</span>
+        <button class="btn btn-sm btn-outline-secondary" @onclick="UndoChange">Undo (just change this one)</button>
+    </div>
+}
+@if (_message is not null)
+{
+    <div class="alert alert-success py-2">@_message</div>
+}
+
+<div class="d-flex flex-wrap gap-3 align-items-center mb-2">
+    <span class="text-muted">@_total transaction(s) · net @Fmt.Money(_sum)</span>
+    @if (_page.Any(t => t.NeedsReview && t.CategoryId != null))
+    {
+        <button class="btn btn-sm btn-outline-success" @onclick="AcceptPage">Confirm all suggested categories on this page</button>
+    }
+</div>
+
+<div class="table-responsive">
+<table class="table table-sm align-middle">
+    <thead>
+        <tr><th>Date</th><th>Description</th><th>Account</th><th class="text-end">Amount</th><th>Category</th><th>Whose</th><th>Source</th><th></th></tr>
+    </thead>
+    <tbody>
+    @foreach (var t in _page)
+    {
+        <tr @key="t.Id" class="@(t.NeedsReview ? "table-warning" : "")">
+            <td class="text-nowrap">@t.Date.ToString("yyyy-MM-dd")</td>
+            <td>@t.Description<div class="small text-muted">@t.MerchantKey</div></td>
+            <td class="small text-nowrap">@t.Account.Name</td>
+            <td class="text-end text-nowrap num @(t.Amount > 0 ? "text-success" : "")">@Fmt.Money(t.Amount)@(t.Currency != "CAD" ? " " + t.Currency : "")</td>
+            <td>
+                @if (t.Splits.Count > 0)
+                {
+                    <div class="small">
+                        @foreach (var s in t.Splits)
+                        {
+                            <div>@(s.Category?.Name ?? "Uncategorized") <span class="num text-muted">@Fmt.Money(Math.Abs(s.Amount))</span>@(s.Note is null ? "" : " · " + s.Note)</div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="d-flex align-items-center">
+                    <span class="cat-dot" style="background:@(t.CategoryId is { } cid ? _cats.FirstOrDefault(c => c.Id == cid) is { } cat ? CategoryColors.For(cat) : CategoryColors.Uncategorized : CategoryColors.Uncategorized)"></span>
+                    <select class="form-select form-select-sm" value="@(t.CategoryId?.ToString() ?? "")" @onchange="e => ChangeCategory(t, e.Value as string)">
+                        <option value="">— Uncategorized —</option>
+                        @foreach (var c in _cats) { <option value="@c.Id">@c.Name</option> }
+                    </select>
+                    </div>
+                }
+                @if (_payers.Count > 0)
+                {
+                    var categoryPayer = t.Amount < 0 ? _cats.FirstOrDefault(c => c.Id == t.CategoryId)?.ReimburserId : null;
+                    <select class="form-select form-select-sm reimb-select mt-1 @(t.ReimburserId is not null || (categoryPayer is not null && !t.NotReimbursed) ? "reimb-on" : "")"
+                            value="@(t.NotReimbursed ? "no" : t.ReimburserId?.ToString() ?? "")" @onchange="e => SetPayback(t, e.Value as string)"
+                            title="@(t.Amount < 0 ? "Will a business pay this back?" : "Is this a payment from a business paying you back?")" aria-label="Paid back">
+                        @if (t.Amount < 0)
+                        {
+                            <option value="">@(categoryPayer is { } cp ? $"Paid back by {PayerName(cp)} (category)" : "Not paid back")</option>
+                            @if (categoryPayer is not null) { <option value="no">Not paid back (personal)</option> }
+                            @foreach (var p in _payers.Where(p => p.Id != categoryPayer)) { <option value="@p.Id">To be paid back by @p.Name</option> }
+                        }
+                        else
+                        {
+                            <option value="">Not a payback</option>
+                            @foreach (var p in _payers) { <option value="@p.Id">Payback from @p.Name</option> }
+                        }
+                    </select>
+                }
+            </td>
+            <td>
+                <select class="form-select form-select-sm owner-select" value="@(t.Owner?.ToString() ?? "")" title="Who this was for" @onchange="e => SetOwner(t, e.Value as string)">
+                    <option value="">@_people.Name(t.Account.Owner) (account)</option>
+                    @foreach (var (o, n) in _people.All) { <option value="@o">@n</option> }
+                </select>
+            </td>
+            <td><span class="badge @(t.Splits.Count > 0 ? "text-bg-info" : Badge(t.CategorySource))" title="@SourceHint(t.CategorySource)">@(t.Splits.Count > 0 ? "Split" : SourceLabel(t.CategorySource))</span></td>
+            <td class="text-nowrap">
+                @if (t.NeedsReview && t.CategoryId != null)
+                {
+                    <button class="btn btn-sm btn-outline-success" title="Category is right" @onclick="() => Accept(t)">✓</button>
+                }
+                <button class="btn btn-sm btn-link" title="Divide this transaction across categories" @onclick="() => OpenSplit(t)">@(t.Splits.Count > 0 ? "Edit split" : "Split")</button>
+                <button class="btn btn-sm @(_files.GetValueOrDefault(t.Id)?.Count > 0 ? "btn-outline-primary" : "btn-link text-muted")" title="Receipts and documents"
+                        @onclick="() => _filesFor = _filesFor == t.Id ? null : t.Id">Receipts@(_files.GetValueOrDefault(t.Id)?.Count > 0 ? $" ({_files[t.Id].Count})" : "")</button>
+            </td>
+        </tr>
+        @if (_filesFor == t.Id)
+        {
+            <tr @key="(t.Id, 'F')" class="split-editor">
+                <td colspan="8">
+                    <ReceiptsPanel Transaction="t" Files="FilesFor(t)" OnChanged="FilesChanged" />
+                </td>
+            </tr>
+        }
+        @if (_splitFor == t.Id)
+        {
+            <tr @key="(t.Id, 'S')" class="split-editor">
+                <td colspan="8">
+                    <SplitEditor Transaction="t" Categories="_cats" OnDone="SplitDone" OnCancel="() => _splitFor = null" />
+                </td>
+            </tr>
+        }
+    }
+    </tbody>
+</table>
+</div>
+
+<Pager Total="_total" Page="_pageIndex" PageChanged="GoTo" @bind-PageSize="_pageSize" />
+
+@code {
+    int _pageSize = 100;
+
+    [SupplyParameterFromQuery(Name = "review")] public bool? ReviewQuery { get; set; }
+
+    DateOnly? From, To;
+    string Search = "";
+    int AccountId;
+    int CategoryFilter = -1;
+    bool Review;
+
+    List<Category> _cats = [];
+    List<Reimburser> _payers = [];
+    List<Account> _accounts = [];
+    People _people = People.Default;
+    Dictionary<int, List<AttachmentInfo>> _files = [];
+    int? _filesFor;
+    List<Transaction> _page = [];
+    int _total, _pageIndex;
+    decimal _sum;
+    CategoryChange? _change;
+    /// <summary>The transaction whose category was changed last, kept changed when the rest are undone.</summary>
+    int _changedId;
+    string? _message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Review = ReviewQuery ?? false;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _cats = await db.Categories.AsNoTracking().OrderBy(c => c.Kind).ThenBy(c => c.Name).ToListAsync();
+        _people = await People.LoadAsync(db);
+        _accounts = await db.Accounts.AsNoTracking().OrderBy(a => a.Name).ToListAsync();
+        _payers = await db.Reimbursers.AsNoTracking().OrderBy(p => p.Name).ToListAsync();
+        await Reload();
+    }
+
+    Task Reload() => GoTo(0);
+
+    async Task GoTo(int page)
+    {
+        _pageIndex = Math.Max(0, page);
+        await using var db = await DbFactory.CreateDbContextAsync();
+        IQueryable<Transaction> q = db.Transactions.AsNoTracking();
+        if (From is { } f) q = q.Where(t => t.Date >= f);
+        if (To is { } e) q = q.Where(t => t.Date <= e);
+        if (!string.IsNullOrWhiteSpace(Search)) { var find = Search.Trim().ToUpper(); q = q.Where(t => t.Description.ToUpper().Contains(find) || t.MerchantKey.ToUpper().Contains(find)); }
+        if (AccountId > 0) q = q.Where(t => t.AccountId == AccountId);
+        if (CategoryFilter == 0) q = q.Where(t => t.CategoryId == null && !t.Splits.Any());
+        else if (CategoryFilter > 0) q = q.Where(t => t.CategoryId == CategoryFilter || t.Splits.Any(s => s.CategoryId == CategoryFilter));
+        if (Review) q = q.Where(t => t.NeedsReview);
+
+        _total = await q.CountAsync();
+        _sum = await q.SumAsync(t => (decimal?)t.Amount) ?? 0;
+        _page = await q.Include(t => t.Account).Include(t => t.Splits).ThenInclude(s => s.Category)
+            .OrderByDescending(t => t.Date).ThenByDescending(t => t.Id)
+            .Skip(_pageIndex * _pageSize).Take(_pageSize).ToListAsync();
+        _files = await Files.ForTransactionsAsync(_page.Select(t => t.Id).ToList());
+    }
+
+    string PayerName(int id) => _payers.FirstOrDefault(p => p.Id == id)?.Name ?? "?";
+
+    /// <summary>Spending: owed by a business (or not, overriding its category). Money in: a payment, filed against what's owed.</summary>
+    async Task SetPayback(Transaction t, string? value)
+    {
+        int? payer = int.TryParse(value, out var v) ? v : null;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        await Reimbursements.SetAsync(db, t.Id, payer, value == "no");
+        _message = t.Amount > 0 && payer is not null ? $"Filed as a payback from {PayerName(payer.Value)}, against what they owe." : null;
+        await GoTo(_pageIndex);
+    }
+
+    async Task SetOwner(Transaction t, string? value)
+    {
+        Owner? owner = Enum.TryParse<Owner>(value, out var o) ? o : null;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        await db.Transactions.Where(x => x.Id == t.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Owner, owner));
+        t.Owner = owner;
+    }
+
+
+    async Task ChangeCategory(Transaction t, string? value)
+    {
+        int? id = int.TryParse(value, out var v) ? v : null;
+        _message = null;
+        _change = await Tx.SetCategoryAsync(t.Id, id);
+        _changedId = t.Id;
+        // Other rows on this page from the same merchant changed too.
+        await GoTo(_pageIndex);
+    }
+
+    /// <summary>Puts the other transactions back as they were; the one you changed keeps its new category.</summary>
+    async Task UndoChange()
+    {
+        if (_change is not { } ch) return;
+        await Tx.UndoAsync(ch.Before.Where(b => b.Id != _changedId).ToList());
+        _message = $"Only that one changed; the other {ch.MerchantKey} transactions are back as they were.";
+        _change = null;
+        await GoTo(_pageIndex);
+    }
+
+    int? _splitFor;
+
+    void OpenSplit(Transaction t) => _splitFor = t.Id;
+
+    async Task SplitDone(string message)
+    {
+        _splitFor = null;
+        _message = message;
+        await GoTo(_pageIndex);
+    }
+
+    /// <summary>The transaction's attachment list, created on first use so new uploads land in the dictionary.</summary>
+    List<AttachmentInfo> FilesFor(Transaction t)
+    {
+        if (!_files.TryGetValue(t.Id, out var list)) _files[t.Id] = list = [];
+        return list;
+    }
+
+    /// <summary>Drops empty lists so the Receipts button only highlights transactions that have files.</summary>
+    void FilesChanged()
+    {
+        foreach (var id in _files.Where(kv => kv.Value.Count == 0 && kv.Key != _filesFor).Select(kv => kv.Key).ToList()) _files.Remove(id);
+    }
+
+    async Task Accept(Transaction t)
+    {
+        await Tx.AcceptAsync([t.Id]);
+        t.CategorySource = CategorySource.Manual;
+        t.NeedsReview = false;
+    }
+
+    async Task AcceptPage()
+    {
+        var ids = _page.Where(t => t.NeedsReview && t.CategoryId != null).Select(t => t.Id).ToList();
+        var n = await Tx.AcceptAsync(ids);
+        _message = $"Confirmed {n} transaction(s).";
+        await GoTo(_pageIndex);
+    }
+
+    static string Badge(CategorySource s) => s switch
+    {
+        CategorySource.Manual => "text-bg-success",
+        CategorySource.History => "text-bg-primary",
+        CategorySource.Rule => "text-bg-secondary",
+        _ => "text-bg-warning",
+    };
+    static string SourceLabel(CategorySource s) => s switch
+    {
+        CategorySource.Manual => "Confirmed",
+        CategorySource.History => "From history",
+        CategorySource.Rule => "Keyword",
+        _ => "None",
+    };
+    static string SourceHint(CategorySource s) => s switch
+    {
+        CategorySource.Manual => "You set or confirmed this category",
+        CategorySource.History => "Matched how you categorized this merchant before",
+        CategorySource.Rule => "Matched a keyword rule",
+        _ => "No match yet",
+    };
+}

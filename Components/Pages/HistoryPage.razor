@@ -1,0 +1,64 @@
+@page "/history"
+@inject IDbContextFactory<BudgetDb> DbFactory
+
+<PageTitle>History</PageTitle>
+
+<div class="friendly">
+<h1>History</h1>
+<p class="text-muted small mb-2">How spending, income, bills, savings and debts have changed over time. Pick a report.</p>
+
+<nav class="history-nav mb-3" aria-label="History reports">
+    @foreach (var (key, label) in Reports)
+    {
+        <a href="history?r=@key" class="@(key == Current ? "active" : "")" aria-current="@(key == Current ? "page" : null)">@label</a>
+    }
+</nav>
+
+@if (_data is not { } d)
+{
+    <p class="text-muted">Loading…</p>
+}
+else if (d.RawRows.Count == 0)
+{
+    <p class="text-muted">No transactions yet. <a href="import">Import statements</a> to build up history.</p>
+}
+else
+{
+    @switch (Current)
+    {
+        case "worth": <NetWorthGroupsReport Data="d" /> break;
+        case "fixed": <FixedFlexibleReport Data="d" /> break;
+        case "bills": <BillPricesReport Data="d" /> break;
+        case "portfolio": <PortfolioReport Data="d" /> break;
+        case "seasonal": <SeasonalReport Data="d" /> break;
+        case "merchant": <MerchantReport Data="d" /> break;
+        case "budgets": <BudgetRecordReport Data="d" /> break;
+        case "lowest": <LowBalanceReport Data="d" /> break;
+        case "income": <IncomeReport Data="d" /> break;
+        case "mortgage": <MortgageYearsReport Data="d" /> break;
+        case "reimburse": <ReimbursementTimingReport Data="d" /> break;
+        default: <YearOverYearReport Data="d" /> break;
+    }
+}
+</div>
+
+@code {
+    static readonly (string Key, string Label)[] Reports =
+    [
+        ("yoy", "This year vs. last"), ("worth", "Net worth by group"), ("fixed", "Fixed vs. flexible"), ("bills", "Bill prices"),
+        ("portfolio", "Portfolio vs. money in"), ("seasonal", "Seasonal pattern"), ("merchant", "Merchant history"),
+        ("budgets", "Budget track record"), ("lowest", "Lowest balance"), ("income", "Income"), ("mortgage", "Mortgage by year"),
+        ("reimburse", "Reimbursement timing"),
+    ];
+
+    [SupplyParameterFromQuery(Name = "r")] public string? R { get; set; }
+    string Current => Reports.Any(r => r.Key == R) ? R! : "yoy";
+
+    HistoryData? _data;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _data = await HistoryData.LoadAsync(db);
+    }
+}

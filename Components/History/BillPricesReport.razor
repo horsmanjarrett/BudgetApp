@@ -1,0 +1,63 @@
+@* Every recurring bill's price over time: what it started at, what it is now, each increase, and the last year's cost. *@
+
+<div class="card mb-3"><div class="card-body">
+    <h2 class="h5 mb-1">Bill and subscription prices</h2>
+    @if (_bills.Count == 0)
+    {
+        <p class="text-muted mb-0">No recurring bills found yet. They're picked up from your history on <a href="bills">Bills &amp; recurring</a>.</p>
+    }
+    else
+    {
+        var raised = _bills.Count(b => b.Changes.Count > 0 && b.Latest > b.First);
+        <p class="small text-muted mb-2">
+            Recurring bills cost <b>@Fmt.Money(_bills.Sum(b => b.LastYear))</b> over the last 12 months.
+            @raised of @_bills.Count went up since they first appear in your history@(_biggest is { } x ? $"; the biggest rise is {x.Name}, {Fmt.Money(x.First)} to {Fmt.Money(x.Latest)}" : "").
+            Bills whose amount always varies (like utilities) show their range instead of price changes.
+        </p>
+        <Paged Items="_bills" Context="shown">
+        <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Bill</th><th>Since</th><th class="text-end">First</th><th class="text-end">Now</th><th class="text-end">Change</th><th class="text-end">Last 12 months</th><th>Price changes</th></tr></thead>
+            <tbody>
+            @foreach (var b in shown)
+            {
+                <tr>
+                    <td class="fw-semibold">@b.Name<div class="small text-muted fw-normal">@b.Account · @b.Charges charges</div></td>
+                    <td class="small text-nowrap">@b.Since.ToString("MMM yyyy")</td>
+                    <td class="text-end num">@Fmt.Money(b.First)</td>
+                    <td class="text-end num">@Fmt.Money(b.Latest)</td>
+                    <td class="text-end num @(b.Latest > b.First ? "text-danger" : b.Latest < b.First ? "text-success" : "text-muted")">
+                        @(b.Variable ? "varies" : b.ChangePct is { } p && p != 0 ? p.ToString("+0%;-0%") : "—")
+                    </td>
+                    <td class="text-end num">@Fmt.Money(b.LastYear)</td>
+                    <td class="small">
+                        @if (b.Variable) { <span class="text-muted">varies month to month</span> }
+                        else if (b.Changes.Count == 0) { <span class="text-muted">none</span> }
+                        else
+                        {
+                            @foreach (var c in b.Changes.TakeLast(4))
+                            {
+                                <div class="text-nowrap">@c.Date.ToString("MMM yyyy"): @Fmt.Money(c.From) → <b>@Fmt.Money(c.To)</b></div>
+                            }
+                            @if (b.Changes.Count > 4) { <div class="text-muted">and @(b.Changes.Count - 4) earlier</div> }
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+        </Paged>
+    }
+</div></div>
+
+@code {
+    [Parameter, EditorRequired] public HistoryData Data { get; set; } = default!;
+
+    List<BillHistory> _bills = [];
+    BillHistory? _biggest;
+
+    protected override void OnParametersSet()
+    {
+        _bills = History.BillPrices(Data.Rows, Data.Recurring, Today);
+        _biggest = _bills.Where(b => !b.Variable && b.Latest > b.First).MaxBy(b => b.ChangePct);
+    }
+}

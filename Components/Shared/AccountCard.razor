@@ -1,0 +1,44 @@
+@using System.Security.Claims
+@inject DbFactories Dbs
+@inject NavigationManager Nav
+@* The signed-in user's own account: change password (needs the current one). *@
+
+<div class="card mb-3"><div class="card-body">
+    <h2 class="h5">Your account</h2>
+    <p class="small mb-2">Signed in as <b>@_userName</b>@(_demo ? " · showing demo data" : "").</p>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <input type="password" class="form-control form-control-sm" style="max-width:11rem" placeholder="Current password" autocomplete="current-password" @bind="_current" />
+        <input type="password" class="form-control form-control-sm" style="max-width:11rem" placeholder="New password" autocomplete="new-password" @bind="_new" />
+        <input type="password" class="form-control form-control-sm" style="max-width:11rem" placeholder="Repeat new password" autocomplete="new-password" @bind="_new2" />
+        <button class="btn btn-sm btn-primary" @onclick="Change">Change password</button>
+    </div>
+    <div class="form-text">At least @PasswordHasher.MinLength characters. Changing it signs you out everywhere, including here.</div>
+    @if (_error is not null) { <div class="small text-danger mt-1">@_error</div> }
+</div></div>
+
+@code {
+    [CascadingParameter] Task<AuthenticationState>? Auth { get; set; }
+
+    string _userName = "";
+    int _userId;
+    bool _demo;
+    string? _current, _new, _new2, _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Auth is null) return;
+        var user = (await Auth).User;
+        _userName = user.Identity?.Name ?? "";
+        _demo = user.HasClaim(DataMode.Claim, DataMode.Demo);
+        int.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out _userId);
+    }
+
+    async Task Change()
+    {
+        if (_new != _new2) { _error = "The two new passwords don't match."; return; }
+        await using var db = await Dbs.Real.CreateDbContextAsync();
+        _error = await UserAccounts.ChangeOwnPasswordAsync(db, _userId, _current ?? "", _new ?? "");
+        // The old session is no longer valid; reload so the sign-in page appears.
+        if (_error is null) Nav.NavigateTo("/login", forceLoad: true);
+    }
+}

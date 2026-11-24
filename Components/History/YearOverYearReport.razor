@@ -1,0 +1,95 @@
+@* Spending per category against the same dates a year earlier, biggest changes first. *@
+
+<div class="card mb-3"><div class="card-body">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+        <div>
+            <h2 class="h5 mb-1">This year vs. last year</h2>
+            <p class="small text-muted mb-2">
+                Spending per category for @Label(_from, _to), compared with @Label(_from.AddYears(-1), _to.AddYears(-1)). Biggest changes first.
+                @if (_from.AddYears(-1) < Data.First) { <span class="text-warning-emphasis">Your history starts @Data.First.ToString("MMM d, yyyy"), so earlier months count as $0.</span> }
+            </p>
+        </div>
+        <Segmented Options="Ranges" @bind-Value="_range" @bind-Value:after="Compute" Label="Compare" />
+    </div>
+    @if (_lines.Count == 0)
+    {
+        <p class="text-muted mb-0">No spending in either period.</p>
+    }
+    else
+    {
+        var now = _lines.Sum(l => l.ThisPeriod);
+        var before = _lines.Sum(l => l.LastPeriod);
+        <p class="summary-main mb-2">
+            Spending is <b class="@(now > before ? "amt-bad" : "amt-good")">@Fmt.Money(Math.Abs(now - before)) @(now > before ? "higher" : "lower")</b>
+            than a year ago: <b>@Fmt.Money(now)</b> vs. @Fmt.Money(before)@(before > 0 ? $" ({(now - before) / before:+0%;-0%})" : "").
+        </p>
+        var max = _lines.Max(l => Math.Abs(l.Change));
+        <Paged Items="_lines" Context="shown">
+        <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Category</th><th class="text-end">@_from.Year</th><th class="text-end">A year earlier</th><th class="text-end">Change</th><th style="width:22%"></th></tr></thead>
+            <tbody>
+            @foreach (var l in shown)
+            {
+                var up = l.Change > 0;
+                <tr>
+                    <td><CatChip Name="@l.Name" Color="@Data.ColorFor(l.CategoryId)" /></td>
+                    <td class="text-end num">@Fmt.Money(l.ThisPeriod)</td>
+                    <td class="text-end num text-muted">@Fmt.Money(l.LastPeriod)</td>
+                    <td class="text-end num @(up ? "text-danger" : "text-success")">
+                        @(up ? "+" : "−")@Fmt.Money(Math.Abs(l.Change))
+                        <div class="small">@(l.ChangePct is { } p ? p.ToString("+0%;-0%") : "new")</div>
+                    </td>
+                    <td><div class="change-bar @(up ? "up" : "down")" style="width:@ChartMath.F(max == 0 ? 0 : (double)(Math.Abs(l.Change) / max) * 100)%"></div></td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+        </Paged>
+    }
+</div></div>
+
+@code {
+    [Parameter, EditorRequired] public HistoryData Data { get; set; } = default!;
+
+    enum Range { YearToDate, Last12, LastMonth, LastYear }
+    static readonly (Range, string)[] Ranges = [(Range.YearToDate, "Year to date"), (Range.Last12, "Last 12 months"), (Range.LastMonth, "Last month"), (Range.LastYear, "Last full year")];
+    Range _range = Range.YearToDate;
+    DateOnly _from, _to;
+    List<YoyLine> _lines = [];
+
+    bool _picked;
+
+    protected override void OnParametersSet()
+    {
+        if (!_picked)
+        {
+            // Year to date, else the last 12 months, else last month: the first whose year-earlier dates are all in your history.
+            _picked = true;
+            foreach (var r in new[] { Range.YearToDate, Range.Last12, Range.LastMonth })
+            {
+                _range = r;
+                Compute();
+                if (_from.AddYears(-1) >= Data.First) return;
+            }
+        }
+        Compute();
+    }
+
+    void Compute()
+    {
+        var monthStart = new DateOnly(Today.Year, Today.Month, 1);
+        (_from, _to) = _range switch
+        {
+            Range.Last12 => (Today.AddYears(-1).AddDays(1), Today),
+            Range.LastMonth => (monthStart.AddMonths(-1), monthStart.AddDays(-1)),
+            Range.LastYear => (new DateOnly(Today.Year - 1, 1, 1), new DateOnly(Today.Year - 1, 12, 31)),
+            _ => (new DateOnly(Today.Year, 1, 1), Today),
+        };
+        _lines = History.YearOverYear(Data.Rows, _from, _to);
+    }
+
+    static string Label(DateOnly from, DateOnly to) =>
+        from.Day == 1 && to == from.AddMonths(1).AddDays(-1) ? from.ToString("MMMM yyyy")
+        : from.Month == 1 && from.Day == 1 && to.Month == 12 && to.Day == 31 ? from.Year.ToString()
+        : $"{from:MMM d, yyyy} – {to:MMM d, yyyy}";
+}

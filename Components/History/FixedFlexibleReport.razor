@@ -1,0 +1,66 @@
+@* Each month's spending split into recurring bills and everything else, and how much of income the bills take. *@
+
+<div class="card mb-3"><div class="card-body">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+        <div>
+            <h2 class="h5 mb-1">Fixed vs. flexible spending</h2>
+            <p class="small text-muted mb-2">
+                <b>Bills &amp; subscriptions</b> are the repeating charges on <a href="bills">Bills &amp; recurring</a> (mortgage, utilities,
+                insurance, phone, streaming…); <b>everything else</b> is the spending you have more say over. VISA purchases count when made.
+                @if (_avgShare is { } s) { <span>Over the full months shown, bills took <b>@s.ToString("0%")</b> of income on average@(_trend)</span> }
+            </p>
+        </div>
+        <Segmented Options="Lengths" @bind-Value="_months" @bind-Value:after="Compute" Label="Months" />
+    </div>
+    <StackedBarChart Data="_breakdown" Colors="_colors" AriaLabel="Bills vs. everything else by month" />
+    <details class="mt-2">
+        <summary class="small">Show as table</summary>
+        <Paged Items="Enumerable.Reverse(_rows).ToList()" Context="shown">
+        <div class="table-responsive"><table class="table table-sm mb-0 mt-2">
+            <thead><tr><th>Month</th><th class="text-end">Income</th><th class="text-end">Bills</th><th class="text-end">Bills % of income</th><th class="text-end">Everything else</th></tr></thead>
+            <tbody>
+            @foreach (var m in shown)
+            {
+                <tr><td>@m.Month.Start.ToString("MMMM yyyy")</td><td class="text-end num">@Fmt.Money(m.Income)</td><td class="text-end num">@Fmt.Money(m.Fixed)</td>
+                    <td class="text-end num">@(m.FixedShare is { } f ? f.ToString("0%") : "—")</td><td class="text-end num">@Fmt.Money(m.Flexible)</td></tr>
+            }
+            </tbody>
+        </table></div>
+        </Paged>
+    </details>
+</div></div>
+
+@code {
+    [Parameter, EditorRequired] public HistoryData Data { get; set; } = default!;
+
+    static readonly (int, string)[] Lengths = [(12, "12 months"), (24, "24 months"), (0, "All")];
+    int _months = 12;
+    Breakdown _breakdown = new([], []);
+    List<string> _colors = [];
+    List<FixedMonth> _rows = [];
+    double? _avgShare;
+    string _trend = ".";
+
+    protected override void OnParametersSet() => Compute();
+
+    void Compute()
+    {
+        var months = _months == 0 ? Data.AllMonths : Data.LastMonths(_months);
+        var bills = Data.BillKeys;
+        _breakdown = Reporting.Breakdown(Data.Rows, months, r => bills.Contains((r.AccountId, r.MerchantKey)) ? ("fixed", "Bills & subscriptions") : ("flex", "Everything else"));
+        _colors = _breakdown.Parts.Select(p => p.Key == "fixed" ? "var(--viz-3)" : "var(--viz-1)").ToList();
+        _rows = History.FixedVsFlexible(Data.Rows, months, bills);
+
+        var full = _rows.Where(m => m.Month.End < Today && m.Income > 0).ToList();
+        _avgShare = full.Count == 0 ? null : (double)(full.Sum(m => m.Fixed) / full.Sum(m => m.Income));
+        _trend = ".";
+        if (full.Count >= 6)
+        {
+            var half = full.Count / 2;
+            var early = (double)(full.Take(half).Sum(m => m.Fixed) / full.Take(half).Sum(m => m.Income));
+            var late = (double)(full.Skip(half).Sum(m => m.Fixed) / full.Skip(half).Sum(m => m.Income));
+            _trend = Math.Abs(late - early) < 0.02 ? ", steady over the period."
+                : $", {(late > early ? "rising" : "falling")} from {early:0%} to {late:0%} between the first and second half.";
+        }
+    }
+}

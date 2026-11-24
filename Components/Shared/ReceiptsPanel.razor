@@ -1,0 +1,58 @@
+@inject AttachmentService Service
+@* Receipts and documents attached to one transaction: add, annotate, remove. Changes save immediately. *@
+
+<div class="fw-semibold mb-2">Receipts &amp; documents for @Transaction.MerchantKey · @Fmt.Money(Transaction.Amount)</div>
+@foreach (var f in Files)
+{
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+        @if (f.IsImage) { <a href="@f.Url" target="_blank"><img src="@f.Url" alt="@f.FileName" class="receipt-thumb" /></a> }
+        <a href="@f.Url" target="_blank">@f.FileName</a>
+        <span class="small text-muted">@AttachmentService.SizeLabel(f.Size)</span>
+        <input class="form-control form-control-sm" style="max-width:220px" placeholder="Note (e.g. 2-year warranty)" value="@f.Note"
+               @onchange="e => UpdateFile(f, e.Value as string, f.KeepUntil)" />
+        <label class="small text-muted">Keep until</label>
+        <input type="date" class="form-control form-control-sm" style="max-width:160px" value="@f.KeepUntil?.ToString("yyyy-MM-dd")"
+               @onchange="e => UpdateFile(f, f.Note, DateOnly.TryParse(e.Value as string, out var d) ? d : null)" />
+        <button class="btn btn-sm btn-link text-danger" @onclick="() => DeleteFile(f)">Remove</button>
+    </div>
+}
+<div class="d-flex flex-wrap gap-2 align-items-center">
+    <InputFile OnChange="Upload" multiple accept="@AttachmentService.Accept" class="form-control form-control-sm" style="max-width:360px" />
+    <span class="small text-muted">Photos or PDFs, up to 15 MB each. Stored in the database, so backups include them.</span>
+</div>
+@if (_error is not null) { <div class="text-danger small mt-2">@_error</div> }
+
+@code {
+    [Parameter, EditorRequired] public Transaction Transaction { get; set; } = null!;
+    /// <summary>The transaction's attachments; updated in place so the caller's Receipts count stays right.</summary>
+    [Parameter, EditorRequired] public List<AttachmentInfo> Files { get; set; } = [];
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    string? _error;
+
+    async Task Upload(InputFileChangeEventArgs e)
+    {
+        _error = null;
+        foreach (var f in e.GetMultipleFiles(10))
+        {
+            if (f.Size > AttachmentService.MaxBytes) { _error = $"{f.Name} is over 15 MB."; continue; }
+            using var ms = new MemoryStream();
+            await f.OpenReadStream(AttachmentService.MaxBytes).CopyToAsync(ms);
+            Files.Add(await Service.AddAsync(Transaction.Id, f.Name, f.ContentType, ms.ToArray()));
+        }
+        await OnChanged.InvokeAsync();
+    }
+
+    async Task UpdateFile(AttachmentInfo f, string? note, DateOnly? keepUntil)
+    {
+        await Service.UpdateAsync(f.Id, note, keepUntil);
+        Files[Files.IndexOf(f)] = f with { Note = note, KeepUntil = keepUntil };
+    }
+
+    async Task DeleteFile(AttachmentInfo f)
+    {
+        await Service.DeleteAsync(f.Id);
+        Files.Remove(f);
+        await OnChanged.InvokeAsync();
+    }
+}

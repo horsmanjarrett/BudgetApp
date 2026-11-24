@@ -1,0 +1,83 @@
+@page "/receipts"
+@inject IDbContextFactory<BudgetDb> DbFactory
+@inject AttachmentService Files
+
+<PageTitle>Receipts</PageTitle>
+
+<h1>Receipts &amp; documents</h1>
+<p class="text-muted small">Everything attached to a transaction. To add one, click Receipts on the transaction on the <a href="transactions">Transactions</a> page.</p>
+
+<div class="filters">
+    <div><label class="form-label small">Search</label><input type="search" class="form-control" placeholder="Merchant, file or note" @bind="_search" @bind:event="oninput" /></div>
+    <div class="form-check align-self-end mb-2">
+        <input type="checkbox" class="form-check-input" id="keep" @bind="_keepingOnly" />
+        <label class="form-check-label" for="keep">Only ones with a keep-until date still ahead (warranties)</label>
+    </div>
+</div>
+
+<div class="card mb-3"><div class="card-body table-responsive">
+    <Paged Items="Shown()" ResetOn="(_search, _keepingOnly)" Context="shown">
+    <table class="table table-sm align-middle mb-0">
+        <thead><tr><th></th><th>Date</th><th>Merchant</th><th>Category</th><th class="text-end">Amount</th><th>File</th><th>Note</th><th>Keep until</th></tr></thead>
+        <tbody>
+        @foreach (var (f, t) in shown)
+        {
+            <tr>
+                <td>@if (f.IsImage) { <a href="@f.Url" target="_blank"><img src="@f.Url" alt="" class="receipt-thumb" /></a> }</td>
+                <td class="text-nowrap">@t.Date.ToString("yyyy-MM-dd")</td>
+                <td>@t.MerchantKey<div class="small text-muted">@t.Account.Name</div></td>
+                <td class="small">@(t.Category?.Name ?? "—")</td>
+                <td class="text-end num">@Fmt.Money(t.Amount)</td>
+                <td><a href="@f.Url" target="_blank">@f.FileName</a><div class="small text-muted">@AttachmentService.SizeLabel(f.Size)</div></td>
+                <td class="small">@f.Note</td>
+                <td class="small text-nowrap @(f.KeepUntil < Today ? "text-muted" : "")">@(f.KeepUntil?.ToString("yyyy-MM-dd") ?? "")@(f.KeepUntil < Today ? " (expired)" : "")</td>
+            </tr>
+        }
+        @if (!Shown().Any()) { <tr><td colspan="8" class="text-muted">No receipts yet.</td></tr> }
+        </tbody>
+    </table>
+    </Paged>
+</div></div>
+
+@if (_missing.Count > 0)
+{
+    <div class="card mb-3"><div class="card-body table-responsive">
+        <h2 class="h5">Tax items without a receipt <span class="small text-muted fw-normal">· @Today.Year and @(Today.Year - 1)</span></h2>
+        <p class="small text-muted">Donations, medical, childcare and similar claims need receipts if CRA asks. These have none attached yet.</p>
+        <Paged Items="_missing" Context="shown">
+        <table class="table table-sm mb-0">
+            <thead><tr><th>Date</th><th>Merchant</th><th>Category</th><th class="text-end">Amount</th></tr></thead>
+            <tbody>
+            @foreach (var r in shown)
+            {
+                <tr><td class="text-nowrap">@r.Date.ToString("yyyy-MM-dd")</td><td>@r.MerchantKey</td><td class="small">@r.CategoryName</td><td class="text-end num">@Fmt.Money(-r.Amount)</td></tr>
+            }
+            </tbody>
+        </table>
+        </Paged>
+    </div></div>
+}
+
+@code {
+    List<(AttachmentInfo File, Transaction Txn)> _all = [];
+    List<TxRow> _missing = [];
+    string _search = "";
+    bool _keepingOnly;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _all = await Files.AllAsync();
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var withFiles = _all.Select(x => x.Txn.Id).ToHashSet();
+        var rows = await Reporting.LoadRowsAsync(db, new DateOnly(Today.Year - 1, 1, 1), Today);
+        _missing = rows.Where(r => r.Amount < 0 && r.TaxTag is TaxTag.Donation or TaxTag.Medical or TaxTag.Childcare or TaxTag.KidsActivities
+                                   or TaxTag.ProfessionalDues or TaxTag.OtherDeductible && !withFiles.Contains(r.Id))
+            .OrderByDescending(r => r.Date).ToList();
+    }
+
+    IEnumerable<(AttachmentInfo, Transaction)> Shown() => _all.Where(x =>
+        (!_keepingOnly || x.File.KeepUntil >= Today) &&
+        (_search.Length == 0 || x.Txn.MerchantKey.Contains(_search, StringComparison.OrdinalIgnoreCase)
+            || x.File.FileName.Contains(_search, StringComparison.OrdinalIgnoreCase)
+            || (x.File.Note ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)));
+}

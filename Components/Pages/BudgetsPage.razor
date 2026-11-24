@@ -1,0 +1,196 @@
+@page "/budgets"
+@inject IDbContextFactory<BudgetDb> DbFactory
+
+<PageTitle>Budgets</PageTitle>
+
+<h1>Budgets</h1>
+
+@if (_lines is null)
+{
+    <p class="text-muted">Loading…</p>
+}
+else
+{
+    @if (_message is not null)
+    {
+        <div class="alert alert-success py-2">@_message</div>
+    }
+
+    <div class="card mb-3"><div class="card-body">
+        <h2 class="h5 mb-1">This month and pay period</h2>
+        <p class="small text-muted mb-2">
+            @_month.Label · @_pay.Label. The dark bar is spent so far, the light bar is where you'll end up at the current pace, and the line is the budget.
+            Bills paid once or twice a month (like the mortgage or VISA) are projected from their usual amount instead.
+        </p>
+        @if (_lines.Count == 0)
+        {
+            <p class="text-muted mb-0">No budgets yet. Set some below; suggestions are your average over the last 3 months.</p>
+        }
+        else
+        {
+            <div class="tiles">
+                <div class="tile"><div class="label">Over budget</div><div class="value @(_lines.Any(l => l.Status == BudgetStatus.Over) ? "text-danger" : "")">@_lines.Count(l => l.Status == BudgetStatus.Over)</div></div>
+                <div class="tile"><div class="label">Close to budget</div><div class="value">@_lines.Count(l => l.Status == BudgetStatus.Close)</div></div>
+                <div class="tile"><div class="label">On track</div><div class="value">@_lines.Count(l => l.Status == BudgetStatus.OnTrack)</div></div>
+            </div>
+            <Paged Items="_lines" Context="shown">
+                @foreach (var l in shown)
+                {
+                    <BudgetBar Line="l" Color="@_colors.GetValueOrDefault(l.CategoryId)" />
+                }
+            </Paged>
+        }
+    </div></div>
+
+    <div class="card mb-3"><div class="card-body table-responsive">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+            <div>
+                <h2 class="h5 mb-1">Set budgets</h2>
+                <p class="small text-muted mb-2">Spending categories only. Suggested = average spending in @_histLabel. Leave the amount blank for no budget.</p>
+            </div>
+            <div class="d-flex gap-2">
+                <button class="btn btn-sm btn-outline-primary" @onclick="FillSuggestions" disabled="@(!_edits.Any(e => e.Amount is null && e.Suggested > 0))">Fill blanks with suggestions</button>
+                <button class="btn btn-sm btn-primary" @onclick="Save" disabled="@(!Dirty)">Save</button>
+            </div>
+        </div>
+        <Paged Items="_edits" Context="shown">
+        <table class="table table-sm align-middle mb-0 budget-edit">
+            <thead><tr><th>Category</th><th class="text-end">Avg / month</th><th class="text-end">Suggested</th><th>Period</th><th style="width:10rem">Budget</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var e in shown)
+            {
+                <tr class="@(e.Changed ? "table-warning" : "")">
+                    <td><span class="d-inline-flex align-items-start gap-2"><ColorPicker Value="@(_colors.GetValueOrDefault(e.CategoryId) ?? CategoryColors.Uncategorized)" ValueChanged="hex => SetColor(e.CategoryId, hex)" /><span class="pt-1">@e.Name</span></span></td>
+                    <td class="text-end num text-muted">@Fmt.Money(e.MonthlyAvg)</td>
+                    <td class="text-end num">@(e.Suggested > 0 ? Fmt.Money(e.Suggested) : "—")</td>
+                    <td>
+                        <select class="form-select form-select-sm w-auto" value="@e.Period" aria-label="@($"Budget period for {e.Name}")"
+                                @onchange="ch => SetPeriod(e, Enum.Parse<BudgetPeriod>((string)ch.Value!))">
+                            <option value="@BudgetPeriod.Monthly">Per month</option>
+                            <option value="@BudgetPeriod.PayPeriod">Per pay period</option>
+                        </select>
+                    </td>
+                    <td>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text">$</span>
+                            <input type="number" min="0" step="10" class="form-control text-end" aria-label="@($"Budget for {e.Name}")" @bind="e.Amount" @bind:event="oninput" />
+                        </div>
+                    </td>
+                    <td class="text-nowrap">
+                        @if (e.Suggested > 0 && e.Amount != e.Suggested)
+                        {
+                            <button class="btn btn-sm btn-link py-0" @onclick="() => e.Amount = e.Suggested">Use @Fmt.Money(e.Suggested)</button>
+                        }
+                        @if (e.Amount is not null)
+                        {
+                            <button class="btn btn-sm btn-link text-danger py-0" @onclick="() => e.Amount = null">Clear</button>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        </Paged>
+    </div></div>
+}
+
+@code {
+    Dictionary<int, string> _colors = [];
+
+    /// <summary>Changes the category's colour (the same one shown everywhere else).</summary>
+    async Task SetColor(int categoryId, string hex)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        await db.Categories.Where(c => c.Id == categoryId).ExecuteUpdateAsync(s => s.SetProperty(c => c.Color, hex));
+        _colors[categoryId] = hex;
+    }
+
+    class Edit
+    {
+        public int CategoryId;
+        public string Name = "";
+        public decimal MonthlyAvg;
+        public decimal? Amount, SavedAmount;
+        public BudgetPeriod Period, SavedPeriod;
+        public Func<BudgetPeriod, decimal> SuggestFor = _ => 0;
+        public decimal Suggested => SuggestFor(Period);
+        public bool Changed => Amount != SavedAmount || (Amount is not null && Period != SavedPeriod);
+    }
+
+    List<BudgetLine>? _lines;
+    List<Edit> _edits = [];
+    Period _month = new(Today, Today, ""), _pay = new(Today, Today, "");
+    string _histLabel = "";
+    string? _message;
+
+    bool Dirty => _edits.Any(e => e.Changed);
+
+    protected override Task OnInitializedAsync() => Load();
+
+    async Task Load()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var cal = new PeriodCalendar(await PaySchedule.LoadAsync(db));
+        _month = cal.Containing(PeriodType.Monthly, Today);
+        _pay = cal.Pay.PeriodFor(Today);
+        var histFrom = _month.Start.AddMonths(-3);
+        _histLabel = $"{histFrom:MMM} – {_month.Start.AddMonths(-1):MMM yyyy}";
+        var history = Budgets.History(await Reporting.LoadRowsAsync(db, histFrom, _month.Start.AddDays(-1)), _month.Start);
+        var saved = await db.CategoryBudgets.AsNoTracking().ToDictionaryAsync(b => b.CategoryId);
+        var cats = await db.Categories.AsNoTracking().Where(c => c.Kind == CategoryKind.Expense).OrderBy(c => c.Name).ToListAsync();
+        var payDays = _pay.Days;
+
+        _edits = cats.Select(c =>
+        {
+            var avg = history.GetValueOrDefault(c.Id).MonthlyAvg;
+            saved.TryGetValue(c.Id, out var b);
+            return new Edit
+            {
+                CategoryId = c.Id, Name = c.Name, MonthlyAvg = avg,
+                Amount = b?.Amount, SavedAmount = b?.Amount,
+                Period = b?.Period ?? BudgetPeriod.Monthly, SavedPeriod = b?.Period ?? BudgetPeriod.Monthly,
+                // Round suggestions up to the next $10 so they're easy to read.
+                SuggestFor = p => Math.Ceiling((p == BudgetPeriod.PayPeriod ? avg * payDays / (365.25m / 12) : avg) / 10) * 10,
+            };
+        }).OrderByDescending(e => e.Amount is not null).ThenByDescending(e => e.MonthlyAvg).ThenBy(e => e.Name).ToList();
+
+        _lines = await Budgets.CurrentAsync(db, Today);
+        _colors = await CategoryColors.LoadAsync(db);
+    }
+
+    static void SetPeriod(Edit e, BudgetPeriod p)
+    {
+        // An amount that was just the suggestion follows the new period's suggestion.
+        var wasSuggested = e.Amount is not null && e.Amount == e.Suggested;
+        e.Period = p;
+        if (wasSuggested) e.Amount = e.Suggested;
+    }
+
+    void FillSuggestions()
+    {
+        foreach (var e in _edits.Where(e => e.Amount is null && e.Suggested > 0)) e.Amount = e.Suggested;
+        _message = null;
+    }
+
+    async Task Save()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var existing = await db.CategoryBudgets.ToDictionaryAsync(b => b.CategoryId);
+        foreach (var e in _edits.Where(e => e.Changed))
+        {
+            existing.TryGetValue(e.CategoryId, out var b);
+            if (e.Amount is not { } amount || amount < 0)
+            {
+                if (b is not null) db.CategoryBudgets.Remove(b);
+                continue;
+            }
+            if (b is null) db.CategoryBudgets.Add(b = new CategoryBudget { CategoryId = e.CategoryId });
+            b.Amount = amount;
+            b.Period = e.Period;
+            b.UpdatedAt = DateTime.Now;
+        }
+        var n = await db.SaveChangesAsync();
+        await Load();
+        _message = $"Saved {n} budget change(s).";
+    }
+}

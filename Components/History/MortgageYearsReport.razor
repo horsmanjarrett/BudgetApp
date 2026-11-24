@@ -1,0 +1,78 @@
+@* The mortgage by calendar year: interest vs. principal, extra payments, the balance at year end, and home equity. *@
+
+<div class="card mb-3"><div class="card-body">
+    <h2 class="h5 mb-1">Mortgage by year</h2>
+    @if (Data.Mortgage is not { } m)
+    {
+        <p class="text-muted mb-0">Set up your mortgage on the <a href="mortgage">Mortgage</a> page to see this.</p>
+    }
+    else
+    {
+        <p class="small text-muted mb-2">
+            From the start of this term (@m.TermStartDate.ToString("MMM yyyy")) at today's rate and payment; future years are projected.
+            @if (_equity is { } e) { <span>Home equity today: <b>@Fmt.Money(e)</b> (@Fmt.Money(_property) home value on <a href="net-worth">Net worth</a> less @Fmt.Money(_balanceNow) owing).</span> }
+            else { <span>Add your home's value on <a href="net-worth">Net worth</a> to see equity.</span> }
+        </p>
+        <StackedBarChart Data="_breakdown" Colors="Colors" Yearly="true" AriaLabel="Mortgage interest and principal by year" />
+        <div class="table-responsive mt-2"><table class="table table-sm mb-0">
+            <thead><tr><th>Year</th><th class="text-end">Paid</th><th class="text-end">Interest</th><th class="text-end">To the balance</th><th class="text-end">Extra</th><th class="text-end">Balance at year end</th><th class="text-end">From your statements</th></tr></thead>
+            <tbody>
+            @foreach (var y in _years.Take(_showAll ? int.MaxValue : 6))
+            {
+                <tr class="@(y.Projected ? "text-muted" : "")">
+                    <td>@y.Year@(y.Projected ? (y.Year == Today.Year ? " (rest projected)" : " (projected)") : "")</td>
+                    <td class="text-end num">@Fmt.Money(y.Paid)</td>
+                    <td class="text-end num">@Fmt.Money(y.Interest)</td>
+                    <td class="text-end num">@Fmt.Money(y.Principal)</td>
+                    <td class="text-end num">@(y.Prepaid > 0 ? Fmt.Money(y.Prepaid) : "—")</td>
+                    <td class="text-end num">@Fmt.Money(y.EndBalance)</td>
+                    <td class="text-end num">@(_statements.GetValueOrDefault(y.Year) is var s && s > 0 ? Fmt.Money(s) : "—")</td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+        @if (_years.Count > 6)
+        {
+            <button class="btn btn-link btn-sm px-0" @onclick="() => _showAll = !_showAll">@(_showAll ? "Show fewer years" : $"Show all {_years.Count} years to payoff")</button>
+        }
+    }
+</div></div>
+
+@code {
+    [Parameter, EditorRequired] public HistoryData Data { get; set; } = default!;
+
+    static readonly string[] Colors = ["var(--viz-out)", "var(--viz-saved)", "var(--viz-3)"];
+    List<MortgageYear> _years = [];
+    Breakdown _breakdown = new([], []);
+    Dictionary<int, decimal> _statements = [];
+    decimal? _equity;
+    decimal _property, _balanceNow;
+    bool _showAll;
+
+    protected override void OnParametersSet()
+    {
+        if (Data.Mortgage is not { } m) return;
+        var schedule = MortgageMath.Project(m, fromTermStart: true);
+        _years = History.MortgageByYear(schedule, Today);
+        // Only up to the year the mortgage is paid off or 10 years out, so the chart stays readable.
+        var shown = _years.Take(Math.Max(1, _years.FindIndex(y => y.Year > Today.Year + 9) is var i && i > 0 ? i : _years.Count)).ToList();
+        var parts = new List<BreakdownPart>
+        {
+            new("interest", "Interest", shown.Sum(y => y.Interest), 0),
+            new("principal", "To the balance", shown.Sum(y => y.Principal), 0),
+            new("extra", "Extra payments", shown.Sum(y => y.Prepaid), 0),
+        }.Where(p => p.Total > 0).ToList();
+        var total = parts.Sum(p => p.Total);
+        parts = parts.Select(p => p with { Share = total > 0 ? (double)(p.Total / total) : 0 }).ToList();
+        _breakdown = new Breakdown(parts, shown.Select(y => new BreakdownBar(new Period(new DateOnly(y.Year, 1, 1), new DateOnly(y.Year, 12, 31), y.Year + (y.Projected ? " (projected)" : "")),
+            parts.Select(p => p.Key switch { "interest" => y.Interest, "principal" => y.Principal, _ => y.Prepaid }).ToList())).ToList());
+
+        _statements = Data.Rows.Where(r => r.Role == CategoryRole.Mortgage && r.Amount < 0
+                && Data.Accounts.FirstOrDefault(a => a.Id == r.AccountId)?.Role != AccountRole.Mortgage)
+            .GroupBy(r => r.Date.Year).ToDictionary(g => g.Key, g => -g.Sum(r => r.Amount));
+
+        _balanceNow = schedule.BalanceOn(Today);
+        _property = Data.Worth.ItemsOn(Today).Where(i => i.Group == "Property & other" && !i.IsLiability).Sum(i => i.Value);
+        _equity = _property > 0 ? _property - _balanceNow : null;
+    }
+}

@@ -1,0 +1,75 @@
+@page "/import"
+@inject ImportService Importer
+
+<PageTitle>Import</PageTitle>
+
+<h1>Import statements</h1>
+
+<div class="card mb-3"><div class="card-body">
+    <ol class="mb-3">
+        <li>Sign in to RBC Online Banking and open <b>Download Transactions</b> (under Account Services; menu names can vary).</li>
+        <li>Choose <b>Comma Separated Values (.csv)</b> or a <b>Quicken / Money (.qfx / .ofx)</b> format, then the account(s) and date range.</li>
+        <li>For a VISA card you can also use its <b>statements</b>: open the card's Statements in Online Banking and save each one as a PDF.</li>
+        <li>Pick the downloaded files below. You can select several at once.</li>
+    </ol>
+    <div class="row g-2 align-items-end">
+        <div class="col-md-6">
+            <label class="form-label">Statement files</label>
+            <InputFile OnChange="OnFiles" multiple accept=".csv,.ofx,.qfx,.pdf" class="form-control" disabled="@_busy" />
+        </div>
+        <div class="col-md-4">
+            <label class="form-label">Account name if the file doesn't include one</label>
+            <input class="form-control" @bind="_fallbackAccount" />
+        </div>
+    </div>
+    <p class="text-muted small mt-3 mb-0">
+        Overlapping date ranges are fine: duplicates are skipped, including the same purchase from a statement PDF and a CSV. Only the last 4 digits of account numbers are stored.
+        New transactions are categorized from how you've categorized the same merchant before; ones it isn't sure about are flagged for review.
+    </p>
+</div></div>
+
+@if (_busy)
+{
+    <div class="alert alert-secondary">Importing…</div>
+}
+@if (_result is { } r)
+{
+    <div class="alert @(r.Errors.Count > 0 && r.Added == 0 ? "alert-danger" : "alert-success")">
+        Added <b>@r.Added</b> transaction(s). Skipped <b>@r.Duplicates</b> duplicate(s).
+        @if (r.NeedsReview > 0)
+        {
+            <span><b>@r.NeedsReview</b> need a category check. <a href="transactions?review=true">Review now</a></span>
+        }
+        @foreach (var e in r.Errors)
+        {
+            <div class="text-danger">@e</div>
+        }
+    </div>
+}
+
+@code {
+    string _fallbackAccount = "Imported";
+    bool _busy;
+    ImportResult? _result;
+
+    async Task OnFiles(InputFileChangeEventArgs e)
+    {
+        _busy = true; _result = null;
+        try
+        {
+            var files = new List<(string, byte[])>();
+            foreach (var f in e.GetMultipleFiles(50))
+            {
+                using var ms = new MemoryStream();
+                await f.OpenReadStream(maxAllowedSize: 20 * 1024 * 1024).CopyToAsync(ms);
+                files.Add((f.Name, ms.ToArray()));
+            }
+            _result = await Importer.ImportAsync(files, string.IsNullOrWhiteSpace(_fallbackAccount) ? "Imported" : _fallbackAccount.Trim());
+        }
+        catch (Exception ex)
+        {
+            _result = new ImportResult(0, 0, 0, [ex.Message]);
+        }
+        finally { _busy = false; }
+    }
+}

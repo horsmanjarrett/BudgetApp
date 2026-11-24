@@ -1,0 +1,43 @@
+﻿@inherits LayoutComponentBase
+@inject DataMode Mode
+
+<div class="page">
+    <div class="sidebar">
+        <NavMenu />
+    </div>
+
+    <main>
+        <div class="top-row px-4 gap-3">
+            @if (Mode.IsDemo)
+            {
+                <span class="demo-badge" title="Made-up numbers in a separate demo database">DEMO DATA · not real numbers</span>
+            }
+            else
+            {
+                <span class="text-muted small d-none d-md-inline">Local only · data stored on this computer</span>
+            }
+            @* Moon in light mode (switch to dark), sun in dark mode (switch to light). *@
+            <button type="button" class="theme-toggle" onclick="budgetTheme.toggle()" title="Switch light / dark" aria-label="Switch between light and dark">
+                <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1Z" /></svg>
+                <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" /></svg>
+            </button>
+            <AuthorizeView>
+                <span class="small text-muted">@context.User.Identity?.Name</span>
+                <form method="post" action="logout" class="d-inline">
+                    <AntiforgeryToken />
+                    <button type="submit" class="btn btn-link btn-sm p-0">Sign out</button>
+                </form>
+            </AuthorizeView>
+        </div>
+
+        <article class="content px-4">
+            @Body
+        </article>
+    </main>
+</div>
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unhandled error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">🗙</span>
+</div>
