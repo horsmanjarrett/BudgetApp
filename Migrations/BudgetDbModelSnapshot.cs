@@ -26,6 +26,11 @@ namespace BudgetApp.Migrations
                     b.Property<int?>("CategoryId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("ImportName")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT")
+                        .UseCollation("NOCASE");
+
                     b.Property<bool>("IncludeInNetWorth")
                         .HasColumnType("INTEGER");
 
@@ -698,6 +703,9 @@ namespace BudgetApp.Migrations
                     b.Property<int>("AccountId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("AddedFromTransfer")
+                        .HasColumnType("INTEGER");
+
                     b.Property<decimal>("Amount")
                         .HasPrecision(18, 4)
                         .HasColumnType("TEXT");
@@ -750,6 +758,9 @@ namespace BudgetApp.Migrations
                     b.Property<int?>("ReimburserId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("TransferPairId")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AccountId");
@@ -764,6 +775,8 @@ namespace BudgetApp.Migrations
                     b.HasIndex("MerchantKey");
 
                     b.HasIndex("ReimburserId");
+
+                    b.HasIndex("TransferPairId");
 
                     b.ToTable("Transactions");
                 });

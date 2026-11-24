@@ -5,7 +5,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BudgetApp.Services;
 
-public record ImportResult(int Added, int Duplicates, int NeedsReview, List<string> Errors);
+/// <param name="TransfersFilledIn">Transfers added to your other accounts (the side whose statement wasn't imported).</param>
+public record ImportResult(int Added, int Duplicates, int NeedsReview, List<string> Errors, int TransfersFilledIn = 0);
 
 public class ImportService(IDbContextFactory<BudgetDb> factory)
 {
@@ -13,7 +14,8 @@ public class ImportService(IDbContextFactory<BudgetDb> factory)
     public async Task<ImportResult> ImportAsync(IReadOnlyList<(string Name, byte[] Data)> files, string fallbackAccount)
     {
         await using var db = await factory.CreateDbContextAsync();
-        var accounts = await db.Accounts.ToDictionaryAsync(a => a.Name);
+        var accounts = await db.Accounts.ToListAsync();
+        var byFileName = new Dictionary<string, Account>(StringComparer.OrdinalIgnoreCase);
         var errors = new List<string>();
         var candidates = new List<Transaction>();
         var now = DateTime.Now;
@@ -21,6 +23,19 @@ public class ImportService(IDbContextFactory<BudgetDb> factory)
         // Parse everything and create new accounts first, so transfers to an account in the same batch are recognized.
         var parsed = new List<List<ParsedTxn>>();
         var categoryIds = await db.Categories.Where(c => c.Role != CategoryRole.None).ToDictionaryAsync(c => c.Role, c => c.Id);
+        Account AccountFor(string fileName)
+        {
+            if (byFileName.TryGetValue(fileName, out var known)) return known;
+            var account = FindAccount(accounts, fileName);
+            if (account is null)
+            {
+                account = new Account { Name = fileName, ImportName = fileName };
+                AccountRoles.Initialize(account, categoryIds);
+                db.Accounts.Add(account);
+                accounts.Add(account);
+            }
+            return byFileName[fileName] = account;
+        }
         foreach (var (name, data) in files)
         {
             List<ParsedTxn> rows;
@@ -44,15 +59,9 @@ public class ImportService(IDbContextFactory<BudgetDb> factory)
             catch (Exception ex) { errors.Add($"{name}: {ex.Message}"); continue; }
             if (rows.Count == 0) { errors.Add($"{name}: no transactions found"); continue; }
             parsed.Add(rows);
-            foreach (var acct in rows.Select(r => r.Account).Distinct())
-                if (!accounts.ContainsKey(acct))
-                {
-                    var a = new Account { Name = acct };
-                    AccountRoles.Initialize(a, categoryIds);
-                    accounts[acct] = db.Accounts.Add(a).Entity;
-                }
+            foreach (var acct in rows.Select(r => r.Account).Distinct()) AccountFor(acct);
             foreach (var (acct, balance, asOf) in balances)
-                if (accounts.TryGetValue(acct, out var known) && (known.KnownBalanceDate is null || known.KnownBalanceDate <= asOf))
+                if (AccountFor(acct) is var known && (known.KnownBalanceDate is null || known.KnownBalanceDate <= asOf))
                     (known.KnownBalance, known.KnownBalanceDate) = (balance, asOf);
         }
         await db.SaveChangesAsync();
@@ -70,7 +79,7 @@ public class ImportService(IDbContextFactory<BudgetDb> factory)
                     : $"{r.Account}|{r.Date:yyyy-MM-dd}|{r.Desc1}|{r.Desc2}|{r.Amount:F2}";
                 var n = seenInFile[raw] = seenInFile.GetValueOrDefault(raw) + 1;
 
-                var account = accounts[r.Account];
+                var account = AccountFor(r.Account);
                 var t = new Transaction
                 {
                     Date = r.Date,
@@ -88,16 +97,21 @@ public class ImportService(IDbContextFactory<BudgetDb> factory)
         }
 
         var toAdd = await NewOnlyAsync(db, candidates);
+        // Transfers the app already filled in from another account's statement become the bank's record instead.
+        var replaced = await Transfers.ReplaceFilledInAsync(db, toAdd);
+        var fresh = toAdd.Except(replaced).ToList();
 
-        db.Transactions.AddRange(toAdd);
+        db.Transactions.AddRange(fresh);
         await db.SaveChangesAsync();
+        // The other side of each transfer, on accounts whose statements weren't imported (yet).
+        var filledIn = await Transfers.PairAsync(db, fresh, categorizer);
         if (toAdd.Count > 0)
         {
             await Recurring.RefreshAsync(db, Clock.Today);
             // Payments from businesses that pay you back go against what they owe.
             await Reimbursements.MatchPaymentsAsync(db);
         }
-        return new ImportResult(toAdd.Count, candidates.Count - toAdd.Count, toAdd.Count(t => t.NeedsReview), errors);
+        return new ImportResult(toAdd.Count, candidates.Count - toAdd.Count, fresh.Count(t => t.NeedsReview), errors, filledIn);
     }
 
     /// <summary>
@@ -109,27 +123,54 @@ public class ImportService(IDbContextFactory<BudgetDb> factory)
     {
         if (candidates.Count == 0) return [];
         var keys = candidates.Select(c => c.ImportKey).Distinct().ToList();
-        var seen = (await db.Transactions.Where(t => keys.Contains(t.ImportKey)).Select(t => t.ImportKey).ToListAsync()).ToHashSet();
+        var inDb = (await db.Transactions.Where(t => keys.Contains(t.ImportKey)).Select(t => t.ImportKey).ToListAsync()).ToHashSet();
 
         var accountIds = candidates.Select(c => c.AccountId).Distinct().ToList();
         var (from, to) = (candidates.Min(c => c.Date), candidates.Max(c => c.Date));
-        var existing = (await db.Transactions.Where(t => accountIds.Contains(t.AccountId) && t.Date >= from && t.Date <= to)
+        var existing = (await db.Transactions.Where(t => accountIds.Contains(t.AccountId) && t.Date >= from && t.Date <= to && !t.AddedFromTransfer)
                 .Select(t => new { t.AccountId, t.Date, t.Amount, t.MerchantKey }).ToListAsync())
             .GroupBy(t => SamePurchase(t.AccountId, t.Date, t.Amount, t.MerchantKey)).ToDictionary(g => g.Key, g => g.Count());
 
-        var result = new List<Transaction>();
+        // Exact repeats first: each uses up its own earlier copy, so it can't hide a different purchase of the same
+        // amount at the same merchant that day (e.g. a second coffee at another Tim Hortons, listed first in the new file).
+        var maybeNew = new List<Transaction>();
+        var seen = new HashSet<string>();
         foreach (var c in candidates)
         {
+            if (!seen.Add(c.ImportKey)) continue; // the same row twice in this import
+            if (!inDb.Contains(c.ImportKey)) { maybeNew.Add(c); continue; }
             var purchase = SamePurchase(c.AccountId, c.Date, c.Amount, c.MerchantKey);
-            var alreadyThere = existing.GetValueOrDefault(purchase) > 0;
-            if (alreadyThere) existing[purchase]--;
-            if (seen.Add(c.ImportKey) && !alreadyThere) result.Add(c);
+            if (existing.GetValueOrDefault(purchase) > 0) existing[purchase]--;
+        }
+
+        var result = new List<Transaction>();
+        foreach (var c in maybeNew)
+        {
+            var purchase = SamePurchase(c.AccountId, c.Date, c.Amount, c.MerchantKey);
+            if (existing.GetValueOrDefault(purchase) > 0) existing[purchase]--; // already there from a different kind of file
+            else result.Add(c);
         }
         return result;
 
         // The merchant's first word, so "TIM HORTONS #22" from a PDF matches "TIM HORTONS" from a CSV.
         static string SamePurchase(int account, DateOnly date, decimal amount, string merchant) =>
             $"{account}|{date:yyyy-MM-dd}|{amount:F2}|{merchant.Split(' ')[0]}";
+    }
+
+    /// <summary>
+    /// The account a bank file means: the one with that name (as files name it, or as you renamed it), otherwise the only
+    /// one with the same last digits. CSV, OFX and PDF files name one account differently ("Chequing ••1042",
+    /// "Checking ••1042", "Credit Card ••4417" / "VISA ••4417"), and a new account for each would split its transactions
+    /// and leave both balances wrong.
+    /// </summary>
+    public static Account? FindAccount(IReadOnlyList<Account> accounts, string fileName)
+    {
+        var exact = accounts.FirstOrDefault(a => string.Equals(a.ImportName, fileName, StringComparison.OrdinalIgnoreCase))
+                    ?? accounts.FirstOrDefault(a => string.Equals(a.Name, fileName, StringComparison.OrdinalIgnoreCase));
+        if (exact is not null || AccountRoles.Digits(fileName) is not { } digits) return exact;
+        var same = accounts.Where(a => AccountRoles.Digits(a.ImportName ?? "") == digits || AccountRoles.Digits(a.Name) == digits).ToList();
+        if (same.Count > 1) same = same.Where(a => a.Role == AccountRoles.Guess(fileName)).ToList();
+        return same.Count == 1 ? same[0] : null;
     }
 
     static string Hash(string s) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s)));

@@ -36,6 +36,7 @@
 {
     <div class="alert @(r.Errors.Count > 0 && r.Added == 0 ? "alert-danger" : "alert-success")">
         Added <b>@r.Added</b> transaction(s). Skipped <b>@r.Duplicates</b> duplicate(s).
+        @if (r.TransfersFilledIn > 0) { <span>Filled in <b>@r.TransfersFilledIn</b> transfer(s) on your other accounts, so their balances are up to date too.</span> }
         @if (r.NeedsReview > 0)
         {
             <span><b>@r.NeedsReview</b> need a category check. <a href="transactions?review=true">Review now</a></span>

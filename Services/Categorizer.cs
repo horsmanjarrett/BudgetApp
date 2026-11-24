@@ -155,6 +155,18 @@ public class Categorizer
         return null;
     }
 
+    /// <summary>
+    /// The other account in a transfer, when the description names one of your accounts (by its last digits or match
+    /// words). Not for card and mortgage statements, whose store numbers could look like account digits.
+    /// </summary>
+    public int? TransferAccount(int accountId, string description)
+    {
+        if (_roles.GetValueOrDefault(accountId) is AccountRole.CreditCard or AccountRole.Mortgage) return null;
+        foreach (var (id, pattern, _) in _accountTargets)
+            if (id != accountId && pattern.IsMatch(description)) return id;
+        return null;
+    }
+
     public void Apply(Transaction t)
     {
         var s = MatchAccount(t.AccountId, t.Description) ?? Suggest(t.MerchantKey, t.Description, t.Amount);

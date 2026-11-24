@@ -74,6 +74,8 @@ public static class DemoData
 
             db.Transactions.AddRange(_txns);
             await db.SaveChangesAsync();
+            // Both sides of every demo transfer are there; this just pairs them, as an import would.
+            await Transfers.PairAsync(db, _txns, await Categorizer.LoadAsync(db));
             AnchorBalances();
             Planning();
             Investments();
@@ -119,7 +121,7 @@ public static class DemoData
         }
 
         Account Acct(string name, AccountRole role, Owner owner, string category) =>
-            new() { Name = name, Role = role, Owner = owner, CategoryId = _cat[category] };
+            new() { Name = name, ImportName = name, Role = role, Owner = owner, CategoryId = _cat[category] };
 
         decimal Between(decimal lo, decimal hi) => Math.Round(lo + (decimal)_rng.NextDouble() * (hi - lo), 2);
         T Pick<T>(params T[] items) => items[_rng.Next(items.Length)];

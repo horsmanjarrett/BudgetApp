@@ -71,7 +71,7 @@ public class TransactionService(IDbContextFactory<BudgetDb> factory)
         await using var db = await factory.CreateDbContextAsync();
         var categorizer = await Categorizer.LoadAsync(db, confirmedOnly: true);
         var changed = 0;
-        foreach (var t in await db.Transactions.Where(t => t.CategorySource != CategorySource.Manual).ToListAsync())
+        foreach (var t in await db.Transactions.Where(t => t.CategorySource != CategorySource.Manual && !t.AddedFromTransfer).ToListAsync())
         {
             var before = (t.CategoryId, t.NeedsReview);
             categorizer.Apply(t);
@@ -79,6 +79,18 @@ public class TransactionService(IDbContextFactory<BudgetDb> factory)
         }
         await db.SaveChangesAsync();
         return changed;
+    }
+
+    /// <summary>
+    /// Pairs up transfers between your accounts that aren't paired yet (e.g. after adding match words on the Accounts
+    /// page), filling in the other side where it's missing. Returns how many were filled in.
+    /// </summary>
+    public async Task<int> PairTransfersAsync()
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var categorizer = await Categorizer.LoadAsync(db);
+        var unpaired = await db.Transactions.Where(t => t.TransferPairId == null && !t.AddedFromTransfer).ToListAsync();
+        return await Transfers.PairAsync(db, unpaired, categorizer);
     }
 
     /// <summary>

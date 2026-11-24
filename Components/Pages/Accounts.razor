@@ -13,11 +13,14 @@
         When money leaves chequing for one of these accounts, it gets that account's category:
         <b>VISA and mortgage payments count as spending</b>, and moves to <b>savings, TFSA and RRSP count as saved</b>.
         Transfers are recognized by the account's last digits (from its name) or by the match words you add, e.g. <code>TFSA, WEALTHSIMPLE</code>.
-        A <b>known balance</b> (from a statement) anchors the daily balance chart; OFX/QFX imports fill it in automatically.
+        A <b>known balance</b> (from a statement) anchors the daily balance chart; OFX/QFX and VISA PDF imports fill it in automatically.
+        Typing a balance sets its date to today; change the date if it's from an older statement.
+        <b>Transfers</b> between these accounts are added to both: import chequing and your savings, TFSA and VISA balances move too,
+        until you import their own statements, which then take the place of what was filled in.
     </p>
     <div class="table-responsive">
     <table class="table table-sm align-middle mb-0">
-        <thead><tr><th>Account</th><th>Whose</th><th>Type</th><th>Money moved here counts as</th><th>Match words</th><th>Known balance</th><th>as of</th><th title="Include in net worth">In net worth</th><th class="text-end">Transactions</th></tr></thead>
+        <thead><tr><th>Account</th><th>Whose</th><th>Type</th><th>Money moved here counts as</th><th>Match words</th><th>Known balance</th><th>as of</th><th title="Include in net worth">In net worth</th><th class="text-end">Transactions</th><th title="Most recent bank statement imported for this account">Last imported</th></tr></thead>
         <tbody>
         @foreach (var a in _accounts)
         {
@@ -40,22 +43,23 @@
                     </select>
                 </td>
                 <td><input class="form-control form-control-sm" placeholder="@(AccountRoles.Digits(a.Name) ?? "e.g. TFSA")" value="@a.MatchText" @onchange="e => Save(a, x => x.MatchText = string.IsNullOrWhiteSpace(e.Value as string) ? null : ((string)e.Value!).Trim())" /></td>
-                <td><input type="number" step="0.01" class="form-control form-control-sm text-end" style="min-width:8rem" value="@(a.KnownBalance is { } kb ? Fmt.Plain(kb) : null)" @onchange="e => Save(a, x => x.KnownBalance = decimal.TryParse(e.Value as string, out var v) && (e.Value as string)?.Trim().Length > 0 ? v : null)" /></td>
+                <td><input type="number" step="0.01" class="form-control form-control-sm text-end" style="min-width:8rem" value="@(a.KnownBalance is { } kb ? Fmt.Plain(kb) : null)" @onchange="e => Save(a, x => SetBalance(x, e.Value as string))" /></td>
                 <td><input type="date" class="form-control form-control-sm" value="@a.KnownBalanceDate?.ToString("yyyy-MM-dd")" @onchange="e => Save(a, x => x.KnownBalanceDate = DateOnly.TryParse(e.Value as string, out var d) ? d : null)" /></td>
                 <td class="text-center"><input type="checkbox" class="form-check-input" checked="@a.IncludeInNetWorth" @onchange="e => Save(a, x => x.IncludeInNetWorth = e.Value is true)" /></td>
                 <td class="text-end num">@_counts.GetValueOrDefault(a.Id)</td>
+                <td class="small text-nowrap">@(_lastImport.TryGetValue(a.Id, out var li) ? li.ToString("MMM d, yyyy") : "never")</td>
             </tr>
         }
         @if (_accounts.Count == 0)
         {
-            <tr><td colspan="9" class="text-muted">No accounts yet. They're created when you <a href="import">import statements</a>.</td></tr>
+            <tr><td colspan="10" class="text-muted">No accounts yet. They're created when you <a href="import">import statements</a>.</td></tr>
         }
         </tbody>
     </table>
     </div>
     <div class="mt-3 d-flex gap-2 align-items-center">
         <button class="btn btn-primary" disabled="@_busy" @onclick="Reapply">Re-apply to existing transactions</button>
-        <span class="small text-muted">Re-categorizes everything you haven't set or confirmed yourself.</span>
+        <span class="small text-muted">Re-categorizes everything you haven't set or confirmed yourself, and fills in transfers between your accounts.</span>
     </div>
 </div></div>
 
@@ -64,6 +68,7 @@
     People _people = People.Default;
     List<Category> _cats = [];
     Dictionary<int, int> _counts = [];
+    Dictionary<int, DateTime> _lastImport = [];
     string? _message;
     bool _busy;
 
@@ -76,6 +81,8 @@
         _people = await People.LoadAsync(db);
         _cats = await db.Categories.AsNoTracking().OrderBy(c => c.Kind).ThenBy(c => c.Name).ToListAsync();
         _counts = await db.Transactions.GroupBy(t => t.AccountId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count);
+        _lastImport = await db.Transactions.Where(t => !t.AddedFromTransfer).GroupBy(t => t.AccountId)
+            .Select(g => new { g.Key, Last = g.Max(t => t.ImportedAt) }).ToDictionaryAsync(x => x.Key, x => x.Last);
     }
 
     async Task Save(Account a, Action<Account> change)
@@ -83,12 +90,25 @@
         await using var db = await DbFactory.CreateDbContextAsync();
         var row = await db.Accounts.FindAsync(a.Id);
         if (row is null) return;
+        row.ImportName ??= row.Name; // so imports still find it if this renames it
         change(row);
         if (row.Name.Length == 0 || await db.Accounts.AnyAsync(x => x.Id != a.Id && x.Name == row.Name)) row.Name = a.Name;
         if (row.KnownBalance is not null && row.KnownBalanceDate is null) row.KnownBalanceDate = Today;
         await db.SaveChangesAsync();
         _message = null;
         await Load();
+    }
+
+    /// <summary>
+    /// A balance you type is today's (e.g. from the bank's website) unless you then change the date. Keeping an older date
+    /// with a new balance would count every transaction since that date twice.
+    /// </summary>
+    static void SetBalance(Account a, string? text)
+    {
+        var value = decimal.TryParse(text, out var v) && text!.Trim().Length > 0 ? v : (decimal?)null;
+        if (value == a.KnownBalance) return;
+        a.KnownBalance = value;
+        a.KnownBalanceDate = value is null ? null : Today;
     }
 
     /// <summary>Changing the type also switches the category to that type's default.</summary>
@@ -102,7 +122,13 @@
     async Task Reapply()
     {
         _busy = true;
-        try { _message = $"Updated {await Tx.RecategorizeAsync()} transaction(s)."; await Load(); }
+        try
+        {
+            var changed = await Tx.RecategorizeAsync();
+            var filled = await Tx.PairTransfersAsync();
+            _message = $"Updated {changed} transaction(s)." + (filled > 0 ? $" Filled in {filled} transfer(s) on the other accounts." : "");
+            await Load();
+        }
         finally { _busy = false; }
     }
 }

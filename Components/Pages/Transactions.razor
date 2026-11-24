@@ -62,7 +62,7 @@
     {
         <tr @key="t.Id" class="@(t.NeedsReview ? "table-warning" : "")">
             <td class="text-nowrap">@t.Date.ToString("yyyy-MM-dd")</td>
-            <td>@t.Description<div class="small text-muted">@t.MerchantKey</div></td>
+            <td>@t.Description<div class="small text-muted">@if (t.AddedFromTransfer) { <span title="Added from the other account's statement so this balance is current. Replaced by the bank's record when you import this account.">filled in from the transfer</span> } else { @t.MerchantKey }</div></td>
             <td class="small text-nowrap">@t.Account.Name</td>
             <td class="text-end text-nowrap num @(t.Amount > 0 ? "text-success" : "")">@Fmt.Money(t.Amount)@(t.Currency != "CAD" ? " " + t.Currency : "")</td>
             <td>

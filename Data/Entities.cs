@@ -22,6 +22,8 @@ public class Account
 {
     public int Id { get; set; }
     [MaxLength(100)] public string Name { get; set; } = "";
+    /// <summary>The name bank files give this account (e.g. "Chequing ••1042"), so imports still find it after you rename it.</summary>
+    [MaxLength(100)] public string? ImportName { get; set; }
     public AccountRole Role { get; set; }
     /// <summary>Category given to chequing transactions that move money into this account (e.g. TFSA, Credit Card Payments).</summary>
     public int? CategoryId { get; set; }
@@ -90,6 +92,13 @@ public class Transaction
     public Reimburser? Reimburser { get; set; }
     /// <summary>Not paid back, even though its category normally is (e.g. a personal purchase in "Work expenses").</summary>
     public bool NotReimbursed { get; set; }
+    /// <summary>The other half of a transfer between two of your accounts: the money out of one and into the other (see Transfers).</summary>
+    public int? TransferPairId { get; set; }
+    /// <summary>
+    /// Added by the app from the other account's side of a transfer, so this account's balance is right without
+    /// downloading it. Replaced by the bank's own record when this account's statement is imported.
+    /// </summary>
+    public bool AddedFromTransfer { get; set; }
 }
 
 /// <summary>A business that pays you back for expenses, such as an employer or a client.</summary>
