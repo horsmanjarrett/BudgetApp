@@ -14,6 +14,10 @@ Then open http://localhost:5193. On first start the app creates its database fil
 
 ## Giving it to someone (USB stick)
 
+**Without building anything:** every push to `master` makes GitHub build the apps (`.github/workflows/publish.yml`), test them and put them on the repo's **Releases** page as **Latest build**. Download the file for the computer from there; nothing needs to be installed. To rebuild without pushing, go to **Actions → Build the app → Run workflow**.
+
+**Building on this PC** (needs the .NET 9 SDK):
+
 ```
 .\BudgetApp\publish.ps1
 ```

@@ -1,0 +1,49 @@
+# Builds the stand-alone Windows and Mac apps on GitHub's machines after every push to master, and puts them on the
+# repo's Releases page as "Latest build" (replacing the previous one), so they can be downloaded on any computer with
+# nothing installed. Can also be started by hand: Actions tab > Build the app > Run workflow.
+name: Build the app
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # to create the release
+
+concurrency:
+  group: publish
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Run the tests
+        run: dotnet test BudgetApp.sln -c Release
+
+      - name: Build for Windows and Mac
+        shell: pwsh
+        run: ./BudgetApp/publish.ps1
+
+      - name: Replace the "Latest build" release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest *> $null
+          if ($LASTEXITCODE -eq 0) {
+              gh release delete latest --cleanup-tag --yes
+              if ($LASTEXITCODE -ne 0) { throw 'Could not remove the previous release' }
+          }
+          $when = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm') + ' UTC'
+          $notes = "Built $when from $($env:GITHUB_SHA.Substring(0, 7)).`n`n" +
+                   "Download the file for your computer (see README-USB.txt). Nothing needs to be installed."
+          gh release create latest (Get-ChildItem BudgetApp/dist).FullName --title 'Latest build' --notes $notes --target $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create the release' }
