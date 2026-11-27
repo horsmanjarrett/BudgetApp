@@ -1,0 +1,8 @@
+<Project>
+  <!-- Compile inside the build itself rather than in shared compiler servers that stay running afterwards
+       (see also Directory.Build.rsp). Builds take a few seconds longer; nothing is left running. -->
+  <PropertyGroup>
+    <UseSharedCompilation>false</UseSharedCompilation>
+    <UseRazorBuildServer>false</UseRazorBuildServer>
+  </PropertyGroup>
+</Project>

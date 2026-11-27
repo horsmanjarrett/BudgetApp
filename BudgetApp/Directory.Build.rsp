@@ -1,0 +1,3 @@
+# Picked up by every dotnet build / run / publish in this folder.
+# Build helper processes exit when the build ends instead of waiting around for the next one.
+-nodeReuse:false

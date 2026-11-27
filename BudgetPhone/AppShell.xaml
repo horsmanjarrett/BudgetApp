@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<Shell xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+       xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+       xmlns:pages="clr-namespace:BudgetPhone.Pages"
+       x:Class="BudgetPhone.AppShell"
+       Shell.FlyoutBehavior="Disabled">
+
+    <ShellContent Route="login" ContentTemplate="{DataTemplate pages:LoginPage}" Shell.NavBarIsVisible="False" />
+
+    <TabBar Route="main">
+        <ShellContent Title="Home" Route="home" ContentTemplate="{DataTemplate pages:HomePage}" />
+        <ShellContent Title="Transactions" Route="transactions" ContentTemplate="{DataTemplate pages:TransactionsPage}" />
+        <ShellContent Title="Reports" Route="reports" ContentTemplate="{DataTemplate pages:ReportsPage}" />
+        <ShellContent Title="Plan" Route="plan" ContentTemplate="{DataTemplate pages:PlanPage}" />
+        <ShellContent Title="Account" Route="account" ContentTemplate="{DataTemplate pages:AccountPage}" />
+    </TabBar>
+</Shell>

@@ -3,11 +3,11 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.14.36811.4
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BudgetApp", "BudgetApp.csproj", "{D81F2630-E9EC-2FEA-C178-59B1173161C1}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BudgetApp", "BudgetApp\BudgetApp.csproj", "{D81F2630-E9EC-2FEA-C178-59B1173161C1}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BudgetShared", "..\BudgetShared\BudgetShared.csproj", "{3EBCAE85-1078-4119-9A69-FB7057516A53}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BudgetShared", "BudgetShared\BudgetShared.csproj", "{3EBCAE85-1078-4119-9A69-FB7057516A53}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BudgetApp.Tests", "..\BudgetApp.Tests\BudgetApp.Tests.csproj", "{338889CA-9CF7-453A-9462-6B60022743F5}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BudgetApp.Tests", "BudgetApp.Tests\BudgetApp.Tests.csproj", "{338889CA-9CF7-453A-9462-6B60022743F5}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

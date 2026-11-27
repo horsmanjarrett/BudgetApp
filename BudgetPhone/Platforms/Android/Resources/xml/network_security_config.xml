@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Encrypted connections only. The PC's own certificate is checked by the app itself (pinned after you compare its
+     security code with the PC's Settings page; see ApiClient). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

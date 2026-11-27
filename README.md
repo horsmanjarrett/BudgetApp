@@ -4,8 +4,10 @@ Personal budget and stock tracker. Blazor Server (.NET 9) + SQLite. Runs locally
 
 ## Run
 
+Open `BudgetApp.sln` in Visual Studio, or from this folder:
+
 ```
-dotnet run --launch-profile http
+dotnet run --project BudgetApp --launch-profile http
 ```
 
 Then open http://localhost:5193. On first start the app creates its database files (`Budget.db`, `Budget_Demo.db`) and seeds default categories and keyword rules. They live in `%LOCALAPPDATA%\BudgetApp` on Windows and `~/Library/Application Support/BudgetApp` on a Mac; set `DataFolder` in `appsettings.json` (or start with `--DataFolder "path"`) to keep them elsewhere.
@@ -13,19 +15,19 @@ Then open http://localhost:5193. On first start the app creates its database fil
 ## Giving it to someone (USB stick)
 
 ```
-.\publish.ps1
+.\BudgetApp\publish.ps1
 ```
 
-Builds `dist\BudgetApp-Windows.exe`, `dist/BudgetApp-Mac-AppleSilicon` and `dist/BudgetApp-Mac-Intel`: each is one self-contained file (.NET, the web pages and SQLite inside), plus `README-USB.txt` with instructions for the person running it. Double-clicking starts the app and opens the browser; closing the window stops it. `.\publish.ps1 -Only win-x64` builds just one.
+Builds `BudgetApp\dist\BudgetApp-Windows.exe`, `dist/BudgetApp-Mac-AppleSilicon` and `dist/BudgetApp-Mac-Intel`: each is one self-contained file (.NET, the web pages and SQLite inside), plus `README-USB.txt` with instructions for the person running it. Double-clicking starts the app and opens the browser; closing the window stops it. `.\publish.ps1 -Only win-x64` builds just one.
 
 ## Projects
 
 | Folder | What it is |
 |---|---|
-| `BudgetApp` | The PC app (this folder) |
-| `BudgetPhone` | The Android app (`build-android.ps1` builds it and puts it on the Settings page for download) |
+| `BudgetApp` | The PC app |
+| `BudgetPhone` | The Android app (`build-android.ps1` builds it and puts it on the Settings page for download). Not in `BudgetApp.sln`, since it needs the .NET MAUI workload; open `BudgetPhone\BudgetPhone.csproj` on its own |
 | `BudgetShared` | What the PC app's `/api` and the phone app exchange, shared so the two can't drift apart |
-| `BudgetApp.Tests` | Unit tests for the money maths, plus Moq tests for the services: run `dotnet test` in that folder. Services that use the database get a mocked `IDbContextFactory` serving an in-memory SQLite copy of the schema (`TestDb`), and stock prices use a mocked web handler, so tests never touch your data or the internet |
+| `BudgetApp.Tests` | Unit tests for the money maths, plus Moq tests for the services: run `dotnet test` here or in that folder. Services that use the database get a mocked `IDbContextFactory` serving an in-memory SQLite copy of the schema (`TestDb`), and stock prices use a mocked web handler, so tests never touch your data or the internet |
 
 Builds don't leave background build processes running (`Directory.Build.rsp` / `Directory.Build.props` in each folder).
 
@@ -184,6 +186,7 @@ Record buys and sells. Prices are fetched from Yahoo Finance (no API key; may be
 ## Schema changes
 
 ```
+cd BudgetApp
 dotnet tool restore
 dotnet ef migrations add <Name>
 ```

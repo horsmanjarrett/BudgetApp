@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- What the PC app's /api and the phone app exchange, in one place so the two can't drift apart. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>BudgetApp.Contracts</RootNamespace>
+  </PropertyGroup>
+
+</Project>
