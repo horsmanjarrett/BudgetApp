@@ -9,6 +9,12 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.EntityFrameworkCore;
 
+// Money, dates and typed amounts look and work the same on every computer, whatever its region setting
+// (a Mac set to French would otherwise show 1 234,56 $ and expect a comma in amounts).
+var appCulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = appCulture;
+System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture = appCulture;
+
 // Files (web pages, settings) are found next to the program, wherever it's started from (double-click, USB stick, Mac Finder).
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
 

@@ -73,7 +73,7 @@ else
                     <td>
                         <div class="input-group input-group-sm">
                             <span class="input-group-text">$</span>
-                            <input type="number" min="0" step="10" class="form-control text-end" aria-label="@($"Budget for {e.Name}")" @bind="e.Amount" @bind:event="oninput" />
+                            <AmountBox @bind-Value="e.Amount" Class="form-control text-end" Label="@($"Budget for {e.Name}")" />
                         </div>
                     </td>
                     <td class="text-nowrap">

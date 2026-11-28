@@ -1,0 +1,47 @@
+@using System.Globalization
+@* A money amount that updates as you type and keeps exactly what you typed, so "12." stays put on the way to "12.50".
+   (A bound number box re-writes itself on every key, turning "12." back into "12", and Safari's number boxes misbehave too.)
+   Blank means no amount (null). *@
+<input type="text" inputmode="decimal" autocomplete="off" class="@Class" style="@Style" aria-label="@Label" placeholder="@Placeholder"
+       value="@_text" @oninput="Typed" />
+
+@code {
+    [Parameter] public decimal? Value { get; set; }
+    [Parameter] public EventCallback<decimal?> ValueChanged { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public string? Style { get; set; }
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string? Placeholder { get; set; }
+
+    static readonly CultureInfo Us = CultureInfo.GetCultureInfo("en-US");
+    string _text = "";
+
+    // Only replace the text when the amount was changed from outside (e.g. "+ rest" or "Use $300"), not while typing it.
+    protected override void OnParametersSet()
+    {
+        // (Blank and 0 count as the same, so clearing a split part doesn't turn the box into "0" under your cursor.)
+        if (!Parse(_text, out var typed) || (typed ?? 0) != (Value ?? 0))
+            _text = Value is { } v ? v.ToString("0.##", Us) : "";
+    }
+
+    async Task Typed(ChangeEventArgs e)
+    {
+        _text = e.Value as string ?? "";
+        if (Parse(_text, out var amount) && amount != Value)
+        {
+            Value = amount;
+            await ValueChanged.InvokeAsync(amount);
+        }
+    }
+
+    /// <summary>Blank is null; "$1,250.5" is 1250.5; anything else isn't an amount (yet).</summary>
+    public static bool Parse(string text, out decimal? amount)
+    {
+        var s = text.Trim().Replace("$", "").Replace(" ", "");
+        amount = null;
+        if (s.Length == 0) return true;
+        if (!decimal.TryParse(s, NumberStyles.Number, Us, out var v)) return false;
+        amount = v;
+        return true;
+    }
+}
