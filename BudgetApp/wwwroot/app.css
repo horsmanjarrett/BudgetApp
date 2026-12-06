@@ -500,3 +500,63 @@ table.recurring tr.editing td { background: var(--tint); }
 .budget-dot.over { background: var(--budget-over); }
 .budget-dot.close { background: var(--budget-close); }
 .budget-dot.ok { background: var(--budget-ok); }
+
+/* ---- Text boxes, dropdowns and spacing, everywhere ----
+   Softer rounded fields with a clear hover and a blue focus ring, bolder labels, and more room in cards and tables. */
+.form-control, .form-select {
+    border-radius: .55rem; border: 1px solid var(--line-strong); background-color: var(--surface); color: var(--ink);
+    padding: .5rem .8rem; min-height: 2.5rem; transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
+}
+.form-select { padding-right: 2.25rem; }
+.form-control:hover:not(:focus):not(:disabled), .form-select:hover:not(:focus):not(:disabled) { border-color: var(--muted); }
+.form-control:focus, .form-select:focus {
+    border-color: var(--rbc-blue); box-shadow: 0 0 0 .22rem rgba(0, 93, 170, .18); background-color: var(--surface); color: var(--ink);
+}
+.form-control::placeholder { color: var(--muted); opacity: .85; }
+.form-control:disabled, .form-select:disabled { background-color: var(--surface-2); color: var(--muted); }
+.form-control-sm, .form-select-sm { border-radius: .45rem; min-height: 2.1rem; padding-top: .3rem; padding-bottom: .3rem; font-size: .875rem; }
+.form-control-sm { padding-left: .6rem; padding-right: .6rem; }
+.form-select-sm { padding-left: .6rem; }
+.form-control[type=color] { min-height: 2.5rem; padding: .3rem; }
+textarea.form-control { min-height: 5rem; line-height: 1.45; }
+.input-group-text { border-color: var(--line-strong); background: var(--surface-2); color: var(--ink-2); border-radius: .55rem; }
+.input-group-sm > .input-group-text { border-radius: .45rem; }
+.input-group:focus-within .input-group-text { border-color: var(--rbc-blue); }
+.form-label { font-weight: 600; color: var(--ink-2); margin-bottom: .3rem; }
+.form-label.small, .form-label.small.mb-0 { font-size: .8rem; letter-spacing: .01em; }
+.form-text { color: var(--muted); font-size: .8rem; margin-top: .35rem; }
+.form-check-input { width: 1.1em; height: 1.1em; border-color: var(--line-strong); }
+.form-check-input[type=checkbox] { border-radius: .3em; }
+.form-check-input:focus { border-color: var(--rbc-blue); box-shadow: 0 0 0 .2rem rgba(0, 93, 170, .18); }
+.form-check { min-height: 1.6rem; }
+.form-check-label, label.form-check { cursor: pointer; }
+.btn { border-radius: .55rem; padding: .45rem .95rem; font-weight: 500; }
+.btn-sm { border-radius: .45rem; padding: .25rem .65rem; }
+.btn-link { padding-left: .35rem; padding-right: .35rem; }
+
+/* Room to breathe. */
+.content { padding-top: 1.5rem; padding-bottom: 3rem; }
+h1 { margin-bottom: 1.1rem; }
+.card { border-radius: .8rem; box-shadow: 0 1px 3px rgba(0, 45, 114, .05); }
+.card-body { padding: 1.25rem 1.4rem; }
+.card h2.h5, .card .h5 { margin-bottom: .75rem; }
+.card h3.h6 { margin-top: 1rem; }
+.filters { gap: 1rem; margin-bottom: 1.25rem; }
+.table > :not(caption) > * > * { padding: .55rem .6rem; }
+.table thead th { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); border-bottom-color: var(--line); }
+.table-sm > :not(caption) > * > * { padding: .4rem .5rem; }
+.alert { border-radius: .65rem; }
+.row.g-3 { --bs-gutter-y: 1.25rem; }
+@media (max-width: 640.98px) {
+    .card-body { padding: 1rem 1.05rem; }
+    .content { padding-top: 1rem; }
+}
+
+/* The list dropdowns on Transactions stay borderless until pointed at. */
+.form-select.ghost-select { border-color: transparent; background-color: transparent; box-shadow: none; padding-left: .4rem; }
+.form-select.ghost-select:hover { border-color: var(--line-strong); background-color: var(--surface); }
+.form-select.ghost-select:focus { border-color: var(--rbc-blue); background-color: var(--surface); box-shadow: 0 0 0 .2rem rgba(0, 93, 170, .15); }
+.tx-table .form-select-sm.ghost-select { min-height: 2rem; }
+/* "Paid back?" keeps its quiet / highlighted look over the general field colours above. */
+.form-select.reimb-select { color: var(--muted); }
+.form-select.reimb-select.reimb-on { color: var(--warn-ink); border-color: var(--warn-ink); }
