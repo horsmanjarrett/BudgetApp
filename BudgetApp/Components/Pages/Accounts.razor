@@ -19,8 +19,8 @@
         until you import their own statements, which then take the place of what was filled in.
     </p>
     <div class="table-responsive">
-    <table class="table table-sm align-middle mb-0">
-        <thead><tr><th>Account</th><th>Whose</th><th>Type</th><th>Money moved here counts as</th><th>Match words</th><th>Known balance</th><th>as of</th><th title="Include in net worth">In net worth</th><th class="text-end">Transactions</th><th title="Most recent bank statement imported for this account">Last imported</th></tr></thead>
+    <table class="table table-sm align-middle mb-0 settings-table accounts-table">
+        <thead><tr><th>Account</th><th>Whose</th><th>Type</th><th title="Money moved here counts as">Counts as</th><th>Match words</th><th>Known balance</th><th>as of</th><th title="Include in net worth">In net worth</th><th class="text-end">Transactions</th><th title="Most recent bank statement imported for this account">Last imported</th></tr></thead>
         <tbody>
         @foreach (var a in _accounts)
         {
@@ -43,7 +43,7 @@
                     </select>
                 </td>
                 <td><input class="form-control form-control-sm" placeholder="@(AccountRoles.Digits(a.Name) ?? "e.g. TFSA")" value="@a.MatchText" @onchange="e => Save(a, x => x.MatchText = string.IsNullOrWhiteSpace(e.Value as string) ? null : ((string)e.Value!).Trim())" /></td>
-                <td><input type="number" step="0.01" class="form-control form-control-sm text-end" style="min-width:8rem" value="@(a.KnownBalance is { } kb ? Fmt.Plain(kb) : null)" @onchange="e => Save(a, x => SetBalance(x, e.Value as string))" /></td>
+                <td><input type="number" step="0.01" class="form-control form-control-sm text-end" value="@(a.KnownBalance is { } kb ? Fmt.Plain(kb) : null)" @onchange="e => Save(a, x => SetBalance(x, e.Value as string))" /></td>
                 <td><input type="date" class="form-control form-control-sm" value="@a.KnownBalanceDate?.ToString("yyyy-MM-dd")" @onchange="e => Save(a, x => x.KnownBalanceDate = DateOnly.TryParse(e.Value as string, out var d) ? d : null)" /></td>
                 <td class="text-center"><input type="checkbox" class="form-check-input" checked="@a.IncludeInNetWorth" @onchange="e => Save(a, x => x.IncludeInNetWorth = e.Value is true)" /></td>
                 <td class="text-end num">@_counts.GetValueOrDefault(a.Id)</td>
@@ -57,8 +57,8 @@
         </tbody>
     </table>
     </div>
-    <div class="mt-3 d-flex gap-2 align-items-center">
-        <button class="btn btn-primary" disabled="@_busy" @onclick="Reapply">Re-apply to existing transactions</button>
+    <div class="mt-3 d-flex flex-wrap gap-2 align-items-center">
+        <button class="btn btn-primary text-nowrap" disabled="@_busy" @onclick="Reapply">Re-apply to existing transactions</button>
         <span class="small text-muted">Re-categorizes everything you haven't set or confirmed yourself, and fills in transfers between your accounts.</span>
     </div>
 </div></div>

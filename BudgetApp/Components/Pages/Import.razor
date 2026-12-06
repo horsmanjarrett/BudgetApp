@@ -6,20 +6,23 @@
 <h1>Import statements</h1>
 
 <div class="card mb-3"><div class="card-body">
-    <ol class="mb-3">
-        <li>Sign in to RBC Online Banking and open <b>Download Transactions</b> (under Account Services; menu names can vary).</li>
-        <li>Choose <b>Comma Separated Values (.csv)</b> or a <b>Quicken / Money (.qfx / .ofx)</b> format, then the account(s) and date range.</li>
-        <li>For a VISA card you can also use its <b>statements</b>: open the card's Statements in Online Banking and save each one as a PDF.</li>
-        <li>Pick the downloaded files below. You can select several at once.</li>
+    <ol class="steps">
+        <li><span>Sign in to RBC Online Banking and open <b>Download Transactions</b> (under Account Services; menu names can vary).</span></li>
+        <li><span>Choose <b>Comma Separated Values (.csv)</b> or a <b>Quicken / Money (.qfx / .ofx)</b> format, then the account(s) and date range.</span></li>
+        <li><span>For a VISA card you can also use its <b>statements</b>: open the card's Statements in Online Banking and save each one as a PDF.</span></li>
+        <li><span>Drop the downloaded files below, or click to pick them. You can add several at once.</span></li>
     </ol>
-    <div class="row g-2 align-items-end">
-        <div class="col-md-6">
-            <label class="form-label">Statement files</label>
-            <InputFile OnChange="OnFiles" multiple accept=".csv,.ofx,.qfx,.pdf" class="form-control" disabled="@_busy" />
-        </div>
-        <div class="col-md-4">
-            <label class="form-label">Account name if the file doesn't include one</label>
-            <input class="form-control" @bind="_fallbackAccount" />
+    <div class="import-grid">
+        <label class="drop-zone @(_busy ? "busy" : "")">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></svg>
+            <span class="title">@(_busy ? "Importing…" : "Drop statement files here, or click to choose")</span>
+            <span class="hint">CSV, QFX / OFX, or VISA statement PDF</span>
+            <InputFile OnChange="OnFiles" multiple accept=".csv,.ofx,.qfx,.pdf" disabled="@_busy" aria-label="Statement files" />
+        </label>
+        <div class="side">
+            <label class="form-label" for="fallback-account">Account name</label>
+            <input id="fallback-account" class="form-control" @bind="_fallbackAccount" />
+            <div class="form-text">Used only when a file doesn't say which account it's from.</div>
         </div>
     </div>
     <p class="text-muted small mt-3 mb-0">
@@ -28,10 +31,6 @@
     </p>
 </div></div>
 
-@if (_busy)
-{
-    <div class="alert alert-secondary">Importing…</div>
-}
 @if (_result is { } r)
 {
     <div class="alert @(r.Errors.Count > 0 && r.Added == 0 ? "alert-danger" : "alert-success")">

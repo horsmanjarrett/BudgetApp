@@ -8,23 +8,23 @@
 
 <div class="card mb-3"><div class="card-body">
     <h2 class="h5">Record a trade</h2>
-    <div class="filters">
-        <div><label class="form-label small">Date</label><input type="date" class="form-control" @bind="_new.TradeDate" /></div>
-        <div><label class="form-label small">Symbol</label><input class="form-control" style="width:110px" placeholder="e.g. RY.TO" @bind="_new.Symbol" /></div>
+    <div class="form-grid">
+        <div><label class="form-label">Date</label><input type="date" class="form-control" @bind="_new.TradeDate" /></div>
+        <div><label class="form-label">Symbol</label><input class="form-control" placeholder="e.g. RY.TO" @bind="_new.Symbol" /></div>
         <div>
-            <label class="form-label small">Side</label>
+            <label class="form-label">Side</label>
             <select class="form-select" @bind="_new.Side"><option value="@TradeSide.Buy">Buy</option><option value="@TradeSide.Sell">Sell</option></select>
         </div>
-        <div><label class="form-label small">Shares</label><input type="number" step="any" class="form-control" style="width:110px" @bind="_new.Quantity" /></div>
-        <div><label class="form-label small">Price / share</label><input type="number" step="any" class="form-control" style="width:120px" @bind="_new.Price" /></div>
-        <div><label class="form-label small">Fees</label><input type="number" step="any" class="form-control" style="width:90px" @bind="_new.Fees" /></div>
+        <div><label class="form-label">Shares</label><input type="number" step="any" class="form-control" @bind="_new.Quantity" /></div>
+        <div><label class="form-label">Price / share</label><input type="number" step="any" class="form-control" @bind="_new.Price" /></div>
+        <div><label class="form-label">Fees</label><input type="number" step="any" class="form-control" @bind="_new.Fees" /></div>
         <div>
-            <label class="form-label small">Currency</label>
+            <label class="form-label">Currency</label>
             <select class="form-select" @bind="_new.Currency"><option>CAD</option><option>USD</option></select>
         </div>
-        <div><label class="form-label small">Account</label><input class="form-control" style="width:120px" placeholder="TFSA, RRSP…" @bind="_new.Account" /></div>
-        <div><label class="form-label small">Notes</label><input class="form-control" @bind="_new.Notes" /></div>
-        <div class="align-self-end"><button class="btn btn-primary" @onclick="AddTrade">Add trade</button></div>
+        <div><label class="form-label">Account</label><input class="form-control" placeholder="TFSA, RRSP…" @bind="_new.Account" /></div>
+        <div><label class="form-label">Notes</label><input class="form-control" @bind="_new.Notes" /></div>
+        <div><button class="btn btn-primary w-100" @onclick="AddTrade">Add trade</button></div>
     </div>
     @if (_error is not null) { <div class="text-danger mt-2">@_error</div> }
 </div></div>
@@ -37,9 +37,9 @@
         imported (dividend reinvestments count as buys); you'll see everything before it's saved, and trades already here are skipped.
     </p>
     <div class="filters mb-0">
-        <div><InputFile OnChange="OnTradeFile" accept=".csv,.xlsx" class="form-control" /></div>
-        <div><label class="form-label small mb-0">Account, if the file doesn't say</label><input class="form-control" style="width:150px" placeholder="TFSA, RRSP…" @bind="_importAccount" /></div>
-        <label class="form-check align-self-end mb-2" title="Yahoo needs .TO on Toronto symbols to find prices (RY becomes RY.TO)">
+        <div><label class="form-label">Broker file</label><InputFile OnChange="OnTradeFile" accept=".csv,.xlsx" class="form-control" /></div>
+        <div><label class="form-label">Account, if the file doesn't say</label><input class="form-control" style="width:13rem" placeholder="TFSA, RRSP…" @bind="_importAccount" /></div>
+        <label class="form-check align-self-end mb-0 d-flex align-items-center gap-2" style="height:2.5rem" title="Yahoo needs .TO on Toronto symbols to find prices (RY becomes RY.TO)">
             <input type="checkbox" class="form-check-input" @bind="_yahooSymbols" @bind:after="ParseImport" /> Add .TO to Canadian symbols for live prices
         </label>
     </div>

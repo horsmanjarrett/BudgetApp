@@ -16,22 +16,21 @@
     {
         var r = s.Room;
         var used = r.Room <= 0 ? 1 : Math.Clamp((double)(s.Contributed / r.Room), 0, 1);
-        <div class="col-md-6 col-xl-3">
+        <div class="col-md-6 col-xxl-4">
             <div class="card h-100 room @(s.Over ? "over" : s.Left < 0 ? "warn" : "")"><div class="card-body">
-                <div class="d-flex justify-content-between">
-                    <div>
-                        <div class="small text-muted text-uppercase">@(r.Kind == PlanKind.Tfsa ? "TFSA" : "RRSP") · @_people.Name(r.Owner)</div>
-                        <div class="goal-amount">@Fmt.Money(s.Left)</div>
-                        <div class="small text-muted">room left for @(r.Kind == PlanKind.Tfsa ? r.Year.ToString() : $"the {r.Year} tax year")</div>
-                    </div>
-                    <button class="btn btn-sm btn-link" @onclick="() => Edit(r)">Edit</button>
+                <div class="d-flex justify-content-between align-items-start gap-2">
+                    <div class="room-label">@(r.Kind == PlanKind.Tfsa ? "TFSA" : "RRSP") · @_people.Name(r.Owner)</div>
+                    <button class="chip-btn" @onclick="() => Edit(r)">Edit</button>
                 </div>
+                <div class="goal-amount mt-1">@Fmt.Money(s.Left)</div>
+                <div class="small text-muted">room left for @(r.Kind == PlanKind.Tfsa ? r.Year.ToString() : $"the {r.Year} tax year")</div>
                 <div class="goal-track mt-2"><div class="goal-fill" style="width:@ChartMath.F(used * 100)%"></div></div>
-                <ul class="small mt-2 mb-0 ps-3">
-                    <li>Room: @Fmt.Money(r.Room)</li>
-                    <li>Contributed: @Fmt.Money(s.Contributed)@(r.OtherContributions > 0 ? $" (incl. {Fmt.Money(r.OtherContributions)} not in statements)" : "")</li>
-                    @if (s.Withdrawals > 0) { <li>Withdrawn: @Fmt.Money(s.Withdrawals)@(r.Kind == PlanKind.Tfsa ? " — added back to your room next January" : "")</li> }
-                    <li class="text-muted">Counting @s.From.ToString("MMM d, yyyy") – @s.To.ToString("MMM d, yyyy")</li>
+                <ul class="room-facts">
+                    <li><span>Room</span><span>@Fmt.Money(r.Room)</span></li>
+                    <li><span>Contributed</span><span>@Fmt.Money(s.Contributed)</span></li>
+                    @if (r.OtherContributions > 0) { <li><span class="text-muted">incl. not in statements</span><span>@Fmt.Money(r.OtherContributions)</span></li> }
+                    @if (s.Withdrawals > 0) { <li title="@(r.Kind == PlanKind.Tfsa ? "Added back to your room next January" : "")"><span>Withdrawn@(r.Kind == PlanKind.Tfsa ? " (back next January)" : "")</span><span>@Fmt.Money(s.Withdrawals)</span></li> }
+                    <li class="dates"><span>Counting @s.From.ToString("MMM d, yyyy") – @s.To.ToString("MMM d, yyyy")</span></li>
                 </ul>
                 @if (s.Over)
                 {
@@ -49,49 +48,52 @@
 </div>
 
 <div class="card mb-3"><div class="card-body">
-    <div class="d-flex flex-wrap gap-2 align-items-end mb-3">
-        <div>
-            <label class="form-label small mb-0">Year</label>
-            <select class="form-select form-select-sm" @bind="_year">
+    <div class="toolbar">
+        <label class="inline-field">Year
+            <select class="form-select" @bind="_year">
                 @foreach (var y in _years) { <option value="@y">@y</option> }
             </select>
-        </div>
-        <button class="btn btn-sm btn-primary" @onclick="New">+ Add room</button>
+        </label>
+        <span class="spacer"></span>
         @if (_statuses.Any(s => s.Room.Kind == PlanKind.Tfsa && s.Room.Year == _year))
         {
-            <button class="btn btn-sm btn-outline-primary" @onclick="StartNextTfsaYear" title="Unused room + this year's withdrawals + next year's limit">Start @(_year + 1) TFSA room</button>
+            <button class="btn btn-outline-primary" @onclick="StartNextTfsaYear" title="Unused room + this year's withdrawals + next year's limit">Start @(_year + 1) TFSA room</button>
         }
+        <button class="btn btn-primary" @onclick="New">+ Add room</button>
     </div>
 
     @if (_edit is not null)
     {
-        <div class="row g-2 align-items-end mb-3 p-2 rounded tint-box">
-            <div class="col-sm-2">
-                <label class="form-label small">Plan</label>
-                <select class="form-select form-select-sm" @bind="_edit.Kind"><option value="@PlanKind.Tfsa">TFSA</option><option value="@PlanKind.Rrsp">RRSP</option></select>
+        <div class="edit-panel">
+            <h3>@(_edit.Id == 0 ? "Add room" : "Change room")</h3>
+            <div class="form-grid">
+                <div>
+                    <label class="form-label">Plan</label>
+                    <select class="form-select" @bind="_edit.Kind"><option value="@PlanKind.Tfsa">TFSA</option><option value="@PlanKind.Rrsp">RRSP</option></select>
+                </div>
+                <div>
+                    <label class="form-label">Whose</label>
+                    <select class="form-select" @bind="_edit.Owner">
+                        @foreach (var (o, n) in _people.All.Where(x => x.Owner != Owner.Joint)) { <option value="@o">@n</option> }
+                    </select>
+                </div>
+                <div><label class="form-label">Year</label><input type="number" class="form-control" @bind="_edit.Year" /></div>
+                <div>
+                    <label class="form-label">@(_edit.Kind == PlanKind.Tfsa ? "Room on Jan 1" : "Deduction limit")</label>
+                    <input type="number" step="100" class="form-control" @bind="_edit.Room" />
+                </div>
+                <div><label class="form-label" title="Contributions not in your imported statements">Not in statements</label><input type="number" step="100" class="form-control" @bind="_edit.OtherContributions" /></div>
             </div>
-            <div class="col-sm-2">
-                <label class="form-label small">Whose</label>
-                <select class="form-select form-select-sm" @bind="_edit.Owner">
-                    @foreach (var (o, n) in _people.All.Where(x => x.Owner != Owner.Joint)) { <option value="@o">@n</option> }
-                </select>
+            <div class="form-actions">
+                <button class="btn btn-primary" @onclick="Save">Save</button>
+                <button class="btn btn-link" @onclick="() => _edit = null">Cancel</button>
+                @if (_edit.Id != 0) { <button class="btn btn-outline-danger push" @onclick="Delete">Delete</button> }
             </div>
-            <div class="col-sm-1"><label class="form-label small">Year</label><input type="number" class="form-control form-control-sm" @bind="_edit.Year" /></div>
-            <div class="col-sm-2">
-                <label class="form-label small">@(_edit.Kind == PlanKind.Tfsa ? "Room on Jan 1" : "Deduction limit")</label>
-                <input type="number" step="100" class="form-control form-control-sm" @bind="_edit.Room" />
-            </div>
-            <div class="col-sm-2"><label class="form-label small">Contributions not in statements</label><input type="number" step="100" class="form-control form-control-sm" @bind="_edit.OtherContributions" /></div>
-            <div class="col-sm-3 d-flex gap-2">
-                <button class="btn btn-sm btn-primary" @onclick="Save">Save</button>
-                <button class="btn btn-sm btn-link" @onclick="() => _edit = null">Cancel</button>
-                @if (_edit.Id != 0) { <button class="btn btn-sm btn-link text-danger" @onclick="Delete">Delete</button> }
-            </div>
-            @if (_error is not null) { <div class="col-12 text-danger small">@_error</div> }
+            @if (_error is not null) { <div class="text-danger small mt-2">@_error</div> }
         </div>
     }
 
-    <h2 class="h6">Contributions and withdrawals in @_year</h2>
+    <h2 class="h5">Contributions and withdrawals in @_year</h2>
     <div class="table-responsive">
     <Paged Items="_rows.Where(r => (r.TaxTag is TaxTag.Tfsa && r.Date.Year == _year) || (r.TaxTag is TaxTag.Rrsp && InRrspWindow(r.Date))).Where(r => Reporting.FromEveryday(r, _accounts)).OrderByDescending(r => r.Date)" ResetOn="_year" Context="shown">
     <table class="table table-sm mb-0">
@@ -100,7 +102,7 @@
         @foreach (var r in shown)
         {
             <tr>
-                <td class="text-nowrap">@r.Date.ToString("yyyy-MM-dd")</td>
+                <td class="text-nowrap text-muted">@r.Date.ToString("MMM d, yyyy")</td>
                 <td>@(r.TaxTag == TaxTag.Tfsa ? "TFSA" : "RRSP")</td>
                 <td>@_people.Name(Planning.ContributionOwner(r, _accounts))</td>
                 <td>@r.Description</td>

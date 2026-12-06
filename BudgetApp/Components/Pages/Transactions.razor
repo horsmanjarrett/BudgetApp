@@ -34,7 +34,7 @@
     <div class="tx-filters">
         <div class="tx-search">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
-            <input type="search" class="form-control" placeholder="Search transactions" title="Searches descriptions and merchant names" aria-label="Search" @bind="Search" @bind:event="oninput" @bind:after="Reload" />
+            <input type="search" class="form-control" placeholder="Search" title="Searches descriptions and merchant names" aria-label="Search" @bind="Search" @bind:event="oninput" @bind:after="Reload" />
         </div>
         <select class="form-select" aria-label="Account" @bind="AccountId" @bind:after="Reload">
             <option value="0">All accounts</option>

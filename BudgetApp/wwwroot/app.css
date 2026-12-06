@@ -173,8 +173,6 @@ a, .btn-link { color: var(--rbc-blue); }
 .tile { border-top: 3px solid var(--rbc-blue); }
 .track .fill { background: var(--rbc-blue); }
 .mini .out { background: var(--rbc-navy); }
-.navbar-brand { font-weight: 700; letter-spacing: .02em; }
-.navbar-brand::after { content: ""; display: inline-block; width: .55rem; height: .55rem; margin-left: .4rem; background: var(--rbc-yellow); border-radius: 2px; }
 .split-editor { background: var(--tint); }
 
 /* ---- Charts ---- */
@@ -560,3 +558,147 @@ h1 { margin-bottom: 1.1rem; }
 /* "Paid back?" keeps its quiet / highlighted look over the general field colours above. */
 .form-select.reimb-select { color: var(--muted); }
 .form-select.reimb-select.reimb-on { color: var(--warn-ink); border-color: var(--warn-ink); }
+
+/* ---- One height for every one-line field ----
+   Text, number, date and file boxes and dropdowns are all exactly the same height (Safari and Firefox draw date boxes
+   taller on their own), and buttons next to them line up. */
+.form-control:not(textarea):not([type=color]):not([type=range]), .form-select {
+    height: 2.5rem; min-height: 0; padding-top: .375rem; padding-bottom: .375rem; line-height: 1.5;
+}
+.form-control-sm:not(textarea):not([type=color]), .form-select-sm { height: 2.125rem; padding-top: .25rem; padding-bottom: .25rem; }
+.form-control[type=date], .form-control[type=month], .form-control[type=time], .form-control[type=datetime-local] {
+    -webkit-appearance: none; appearance: none; display: flex; align-items: center;
+}
+.form-control::-webkit-date-and-time-value { text-align: left; margin: 0; min-height: 0; line-height: 1.5; }
+.form-control::-webkit-datetime-edit { padding: 0; line-height: 1.5; }
+.form-control::-webkit-datetime-edit-fields-wrapper { padding: 0; }
+.form-control::-webkit-calendar-picker-indicator { margin: 0 0 0 .25rem; padding: 0; opacity: .6; cursor: pointer; }
+:root[data-bs-theme=dark] .form-control::-webkit-calendar-picker-indicator { filter: invert(1); }
+.form-control[type=file] { padding: 0 .8rem 0 0; line-height: 2.375rem; overflow: hidden; }
+.form-control[type=file]::file-selector-button {
+    height: 100%; margin: 0 .8rem 0 0; padding: 0 1rem; border: 0; border-right: 1px solid var(--line-strong);
+    background: var(--surface-2); color: var(--ink); font-weight: 600;
+}
+.form-control[type=file]:hover:not(:disabled)::file-selector-button { background: var(--tint); }
+.btn { padding-top: .44rem; padding-bottom: .44rem; line-height: 1.5; }
+.btn-sm { padding-top: .34rem; padding-bottom: .34rem; }
+.btn-link.btn-sm { padding-top: 0; padding-bottom: 0; }
+.tx-toggle { height: 2.5rem; padding-top: 0; padding-bottom: 0; }
+
+/* Dollar or percent sign joined to its box. */
+.input-group > .form-control, .input-group > .form-select, .input-group > .input-group-text, .input-group > .btn { border-radius: 0; }
+.input-group > :first-child { border-top-left-radius: .55rem !important; border-bottom-left-radius: .55rem !important; }
+.input-group > :last-child { border-top-right-radius: .55rem !important; border-bottom-right-radius: .55rem !important; }
+.input-group-sm > :first-child { border-top-left-radius: .45rem !important; border-bottom-left-radius: .45rem !important; }
+.input-group-sm > :last-child { border-top-right-radius: .45rem !important; border-bottom-right-radius: .45rem !important; }
+.input-group-text { padding-left: .7rem; padding-right: .7rem; }
+.input-group-sm > .input-group-text { padding-left: .55rem; padding-right: .55rem; font-size: .85rem; }
+
+/* Tables read a little smaller than body text, so long lists aren't huge. */
+.card .table { font-size: .92rem; }
+.card .table-sm { font-size: .875rem; }
+
+/* A row of controls (e.g. Year + buttons) above a list: labels sit beside their box, everything spaced and centred. */
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; padding-bottom: 1rem; margin-bottom: 1rem; border-bottom: 1px solid var(--line-soft); }
+.toolbar .inline-field { display: inline-flex; align-items: center; gap: .5rem; margin: 0; font-weight: 600; color: var(--ink-2); }
+.toolbar .inline-field .form-select, .toolbar .inline-field .form-control { width: auto; min-width: 6.5rem; }
+.toolbar .spacer { flex: 1; }
+
+/* A form that lays its fields out in even columns, with its buttons on their own row underneath. */
+.edit-panel { background: var(--tint); border: 1px solid var(--line); border-radius: .75rem; padding: 1.1rem 1.25rem; margin-bottom: 1.25rem; }
+.edit-panel h3 { font-size: 1rem; font-weight: 700; color: var(--rbc-navy); margin: 0 0 .85rem; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .9rem 1rem; align-items: end; }
+.form-grid .form-label { display: block; font-size: .8rem; margin-bottom: .3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: 1rem; }
+.form-actions .push { margin-left: auto; }
+
+/* Small stat boxes in a row (e.g. owes you / spent / paid back). */
+.stat-row { display: flex; flex-wrap: wrap; gap: .75rem; }
+.stat { min-width: 8.5rem; padding: .55rem .9rem; border-radius: .6rem; background: var(--surface-2); border: 1px solid var(--line-soft); }
+.stat .label { font-size: .75rem; color: var(--muted); font-weight: 600; }
+.stat .value { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
+.stat.main { background: var(--tint-yellow); border-color: transparent; }
+.stat.main .value { color: var(--warn-ink); font-size: 1.35rem; }
+.stat.main.done { background: var(--tint-green); }
+.stat.main.done .value { color: var(--good-ink); }
+
+/* Quiet buttons used in tables (Use $300, Clear, Edit). */
+.chip-btn { display: inline-flex; align-items: center; gap: .25rem; border: 1px solid var(--line-strong); background: var(--surface); color: var(--rbc-blue);
+    border-radius: 999px; padding: .1rem .6rem; font-size: .78rem; font-weight: 600; white-space: nowrap; line-height: 1.5; }
+.chip-btn:hover { border-color: var(--rbc-blue); background: var(--tint); }
+.icon-btn { display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 1rem; line-height: 1; }
+.icon-btn:hover { background: var(--tint-red); color: var(--bad-ink); }
+
+/* ---- Import ---- */
+.steps { list-style: none; counter-reset: step; padding: 0; margin: 0 0 1.25rem; display: grid; gap: .55rem; }
+.steps li { counter-increment: step; display: flex; gap: .75rem; align-items: flex-start; color: var(--ink-2); }
+.steps li::before { content: counter(step); flex: none; display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%;
+    background: var(--tint-blue); color: var(--rbc-blue); font-weight: 700; font-size: .8rem; margin-top: -.05rem; }
+.drop-zone { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; text-align: center;
+    min-height: 9.5rem; padding: 1.25rem; border: 2px dashed var(--line-strong); border-radius: .9rem; background: var(--surface-2);
+    transition: border-color .15s ease, background-color .15s ease; }
+.drop-zone:hover, .drop-zone:focus-within { border-color: var(--rbc-blue); background: var(--tint); }
+.drop-zone.busy { opacity: .6; }
+.drop-zone svg { width: 2.1rem; height: 2.1rem; fill: none; stroke: var(--rbc-blue); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.drop-zone .title { font-weight: 700; color: var(--ink); }
+.drop-zone .hint { font-size: .82rem; color: var(--muted); }
+.drop-zone input[type=file] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.import-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(14rem, 1fr); gap: 1.25rem; align-items: stretch; }
+.import-grid .side { display: flex; flex-direction: column; justify-content: center; }
+@media (max-width: 900px) { .import-grid { grid-template-columns: 1fr; } }
+
+/* ---- Budgets ---- */
+.budget-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr)); gap: 0 2rem; }
+.budget-grid .budget-row:last-child { border-bottom: 1px solid var(--line-soft); }
+.budget-summary { display: flex; flex-wrap: wrap; gap: .5rem; margin: .25rem 0 1rem; }
+.budget-summary .budget-status { font-size: .85rem; padding: .2rem .75rem; }
+.money-field { position: relative; }
+.money-field > span { position: absolute; left: .65rem; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: .85rem; pointer-events: none; }
+.money-field > .form-control { padding-left: 1.4rem; text-align: right; }
+.budget-edit td { vertical-align: middle; }
+.budget-edit .cat-name { display: inline-flex; align-items: center; gap: .6rem; font-weight: 600; }
+.budget-edit .swatch { width: 1.2rem; height: 1.2rem; }
+.budget-edit .form-select { width: 9.5rem; }
+.budget-edit .money-field { width: 8.5rem; }
+.budget-edit tr.table-warning > td { background: var(--tint-yellow); }
+
+/* ---- Reimbursements ---- */
+.payer-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: .5rem; }
+.payer-head .meta { font-size: .85rem; color: var(--muted); margin-top: .2rem; }
+.payer-section { font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 1.1rem 0 .4rem; }
+.fixed-cols { table-layout: fixed; width: 100%; }
+.fixed-cols .c-date { width: 7.5rem; }
+.fixed-cols .c-cat { width: 11rem; }
+.fixed-cols .c-amt { width: 7rem; }
+.fixed-cols td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card details > summary { font-size: .88rem; font-weight: 600; color: var(--ink-2); padding: .35rem 0; }
+.card details[open] > summary { margin-bottom: .35rem; }
+@media (max-width: 640.98px) { .fixed-cols .c-cat { display: none; } .fixed-cols .c-date { width: 5.5rem; } }
+
+/* ---- TFSA & RRSP room ---- */
+.room .card-body { display: flex; flex-direction: column; }
+.room-facts { list-style: none; padding: 0; margin: .75rem 0 0; font-size: .85rem; display: grid; gap: .2rem; }
+.room-facts li { display: flex; justify-content: space-between; gap: 1rem; }
+.room-facts li span:last-child { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ink); text-align: right; }
+.room-facts li.dates { color: var(--muted); font-size: .78rem; margin-top: .2rem; }
+.room-label { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.budget-summary .budget-status.none { color: var(--muted); background: var(--track); }
+.room-facts li.dates span:last-child { font-weight: 400; color: var(--muted); text-align: left; }
+
+/* Setup tables full of boxes (Accounts, Categories): every box wide enough to read; the table scrolls sideways if needed. */
+.settings-table .form-control-sm, .settings-table .form-select-sm, .cat-table .form-control-sm, .cat-table .form-select-sm { min-width: 7.5rem; }
+.accounts-table td:nth-child(1) .form-control { min-width: 11rem; }
+.accounts-table td:nth-child(3) .form-select { min-width: 12rem; }
+.accounts-table td:nth-child(4) .form-select { min-width: 12rem; }
+.accounts-table td:nth-child(5) .form-control { min-width: 6.5rem; }
+.accounts-table td:nth-child(6) .form-control { min-width: 8rem; }
+.accounts-table td:nth-child(7) .form-control { min-width: 9.5rem; }
+.accounts-table th { white-space: nowrap; }
+.cat-table td:nth-child(2) .form-control { min-width: 11rem; }
+.cat-table td:nth-child(5) .form-select, .cat-table td:nth-child(6) .form-select { min-width: 10rem; }
+.cat-table th { white-space: nowrap; }
+.tx-search { flex: 1 1 8rem; min-width: 8rem; }
+
+/* Wide tables scroll inside their card instead of pushing the whole page sideways. */
+main { min-width: 0; }
+@media (min-width: 641px) { .tx-filters > .form-select { max-width: 10rem; } .tx-dates .form-control { width: 8.25rem; } }
