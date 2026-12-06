@@ -49,8 +49,8 @@
             <input type="number" step="0.01" class="form-control" @bind="_edit.KnownBalance" />
         </div>
         <div class="col-md-4"><label class="form-label small">Statement date</label><input type="date" class="form-control" @bind="_edit.KnownBalanceDate" /></div>
-        <div class="col-md-2"><label class="form-label small">Yearly lump-sum limit (% of original)</label><input type="number" step="1" class="form-control" @bind="_edit.LumpSumLimitPct" /></div>
-        <div class="col-md-2"><label class="form-label small">Payment increase limit (%)</label><input type="number" step="1" class="form-control" @bind="_edit.PaymentIncreaseLimitPct" /></div>
+        <div class="col-md-2"><label class="form-label small text-nowrap" title="Yearly lump-sum limit, as a percent of the original amount">Lump sum / yr (%)</label><input type="number" step="1" class="form-control" @bind="_edit.LumpSumLimitPct" /></div>
+        <div class="col-md-2"><label class="form-label small text-nowrap" title="How much your lender lets you raise the payment">Raise payment (%)</label><input type="number" step="1" class="form-control" @bind="_edit.PaymentIncreaseLimitPct" /></div>
     </div>
     @if (_error is not null) { <div class="alert alert-danger mt-3 mb-0 py-2">@_error</div> }
     <div class="mt-3 d-flex gap-2">

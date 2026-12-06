@@ -742,3 +742,20 @@ main { min-width: 0; }
 
 /* Bills: an item the scan confirmed for you, not reviewed yet. */
 .guess-badge { background: var(--tint-blue); color: var(--rbc-blue); font-weight: 600; font-size: .7rem; vertical-align: middle; }
+
+/* Budgets: the % sits beside its box instead of on top of the number, so nothing gets covered. */
+.pct-field { display: inline-flex; align-items: center; gap: .2rem; width: auto; }
+.pct-field > .form-control { width: 3.6rem; padding-left: .45rem; padding-right: .45rem; }
+.pct-field > span { position: static; transform: none; }
+
+/* Date boxes: Safari ignores the height on a flex date input and pads its inner fields, so they came out taller than the
+   boxes beside them. Pin the height and strip the inner spacing in every browser. */
+.form-control[type=date], .form-control[type=month], .form-control[type=time], .form-control[type=datetime-local] {
+    display: block; box-sizing: border-box; height: 2.5rem; min-height: 0; max-height: 2.5rem; overflow: hidden; line-height: 1.5;
+}
+.form-control-sm[type=date], .form-control-sm[type=month], .form-control-sm[type=time] { height: 2.125rem; max-height: 2.125rem; }
+.form-control::-webkit-date-and-time-value { height: 1.5em; line-height: 1.5; }
+.form-control::-webkit-datetime-edit { padding: 0; margin: 0; line-height: 1.5; height: 1.5em; display: inline-flex; align-items: center; }
+.form-control::-webkit-datetime-edit-fields-wrapper,
+.form-control::-webkit-datetime-edit-month-field, .form-control::-webkit-datetime-edit-day-field,
+.form-control::-webkit-datetime-edit-year-field, .form-control::-webkit-datetime-edit-text { padding-top: 0; padding-bottom: 0; margin: 0; line-height: 1.5; }

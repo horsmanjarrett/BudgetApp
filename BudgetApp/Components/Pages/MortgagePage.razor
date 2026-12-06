@@ -54,7 +54,7 @@ else if (_m is not null && _base is not null)
     </div>
 
     <div class="tiles">
-        <div class="tile"><div class="label">Interest this term so far</div><div class="value">@Fmt.Money(_term.InterestBetween(_m.TermStartDate, Today))</div>
+        <div class="tile"><div class="label">Interest this term</div><div class="value">@Fmt.Money(_term.InterestBetween(_m.TermStartDate, Today))</div>
             <div class="small text-muted">since @_m.TermStartDate.ToString("MMM d, yyyy")</div></div>
         <div class="tile"><div class="label">Interest in @Today.Year</div><div class="value">@Fmt.Money(_term.InterestBetween(new DateOnly(Today.Year, 1, 1), Today) + _base.InterestBetween(Today.AddDays(1), new DateOnly(Today.Year, 12, 31)))</div>
             <div class="small text-muted">@Fmt.Money(_term.InterestBetween(new DateOnly(Today.Year, 1, 1), Today)) paid so far</div></div>
@@ -64,7 +64,7 @@ else if (_m is not null && _base is not null)
             <div class="small text-muted">if the rate never changes</div></div>
         @if (_importedPayments.Count > 0)
         {
-            <div class="tile"><div class="label">Mortgage payments imported in @Today.Year</div><div class="value">@Fmt.Money(_importedPayments.Total)</div>
+            <div class="tile"><div class="label">Paid in @Today.Year (imported)</div><div class="value">@Fmt.Money(_importedPayments.Total)</div>
                 <div class="small text-muted">@_importedPayments.Count payment(s) from your bank statements</div></div>
         }
     </div>
