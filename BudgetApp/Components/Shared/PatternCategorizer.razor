@@ -1,11 +1,11 @@
 @* Categorize every transaction matching a pattern at once, e.g. *horton* → Dining, instead of one merchant name at a time. *@
 @inject TransactionService Tx
 
-<div class="card mb-3"><div class="card-body">
-    <h2 class="h6 mb-2">Categorize by pattern</h2>
+<div class="@(InPopup ? "" : "card mb-3")"><div class="@(InPopup ? "" : "card-body")">
+    @if (!InPopup) { <h2 class="h6 mb-2">Categorize by pattern</h2> }
     <div class="d-flex flex-wrap gap-2 align-items-start">
         <div class="flex-grow-1" style="min-width:14rem">
-            <input class="form-control" placeholder="e.g. *horton*" aria-label="Pattern" @bind="_pattern" @bind:event="oninput" @bind:after="Preview" />
+            <input class="form-control" placeholder="e.g. *horton*" aria-label="Pattern" autofocus="@InPopup" @bind="_pattern" @bind:event="oninput" @bind:after="Preview" />
             <div class="form-text">
                 <code>*</code> is any text and <code>?</code> any one letter: <code>*horton*</code> finds every Tim Hortons, wherever it is.
                 Use <code>/…/</code> for a regular expression, e.g. <code>/tim ?hortons?/</code>.
@@ -68,6 +68,17 @@
     [Parameter, EditorRequired] public List<Category> Categories { get; set; } = [];
     /// <summary>Called after categories were changed (or changed back), so the page can reload.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
+    /// <summary>Starting pattern and category, e.g. from a transaction's "+ rule" button.</summary>
+    [Parameter] public string? InitialPattern { get; set; }
+    [Parameter] public int? InitialCategoryId { get; set; }
+    /// <summary>Shown inside a popup: no card or heading of its own.</summary>
+    [Parameter] public bool InPopup { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (InitialCategoryId is { } c) _categoryId = c;
+        if (!string.IsNullOrWhiteSpace(InitialPattern)) { _pattern = InitialPattern; await Preview(); }
+    }
 
     string _pattern = "";
     int _categoryId;

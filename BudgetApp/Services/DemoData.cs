@@ -84,7 +84,7 @@ public static class DemoData
 
             // Find the bills and paycheques, and confirm them so the forecast works straight away.
             await Recurring.RefreshAsync(db, _today);
-            await db.RecurringItems.ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, RecurringStatus.Confirmed));
+            await db.RecurringItems.ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, RecurringStatus.Confirmed).SetProperty(r => r.Reviewed, true));
             // The employer's paybacks go against Alex's work expenses.
             await Reimbursements.MatchPaymentsAsync(db);
         }

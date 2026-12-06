@@ -13,9 +13,10 @@ public class BudgetTests
         new(0, date, "shop", 1, "Chequing", -amount, categoryId, "Groceries", CategoryKind.Expense, "SHOP");
 
     [Theory]
-    [InlineData(100, BudgetStatus.OnTrack)]   // on pace for $310
-    [InlineData(200, BudgetStatus.Close)]     // on pace for $620, over the $500
-    [InlineData(460, BudgetStatus.Close)]     // past 90% already
+    [InlineData(100, BudgetStatus.OnTrack)]
+    [InlineData(200, BudgetStatus.OnTrack)]   // on pace to go over, but only 40% spent
+    [InlineData(375, BudgetStatus.Close)]     // 75% is close by default
+    [InlineData(500, BudgetStatus.Over)]      // 100% is over by default
     [InlineData(520, BudgetStatus.Over)]
     public void Day_to_day_spending_is_projected_from_the_pace_so_far(decimal spent, BudgetStatus status)
     {
@@ -24,11 +25,31 @@ public class BudgetTests
         Assert.Equal(Math.Round(spent * 31 / 10, 2), line.Projected);
     }
 
+    [Theory]
+    [InlineData(240, BudgetStatus.OnTrack)]
+    [InlineData(250, BudgetStatus.Close)]     // close from 50%
+    [InlineData(449, BudgetStatus.Close)]
+    [InlineData(450, BudgetStatus.Over)]      // over from 90%
+    public void A_budget_can_set_its_own_close_and_over_percents(decimal spent, BudgetStatus status)
+    {
+        var b = Budget(500);
+        (b.CloseAtPercent, b.OverAtPercent) = (50, 90);
+        Assert.Equal(status, Budgets.Line(b, October, 500, spent, TenthOfOctober, billLike: false, usual: 0).Status);
+    }
+
     [Fact]
     public void A_bill_is_projected_from_its_usual_amount_not_the_pace()
     {
         var line = Budgets.Line(Budget(1650, name: "Mortgage"), October, 1650, 1644, new(2026, 10, 2), billLike: true, usual: 1644);
         Assert.Equal((1644m, BudgetStatus.OnTrack), (line.Projected, line.Status));   // 99% used, but the bill is paid for the month
+    }
+
+    [Fact]
+    public void A_close_percent_set_on_a_bill_still_counts()
+    {
+        var b = Budget(1650, name: "Mortgage");
+        b.CloseAtPercent = 90;
+        Assert.Equal(BudgetStatus.Close, Budgets.Line(b, October, 1650, 1644, new(2026, 10, 2), billLike: true, usual: 1644).Status);
     }
 
     [Fact]

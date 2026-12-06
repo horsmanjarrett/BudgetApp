@@ -18,6 +18,20 @@
     </div>
 </div>
 
+@if (_ruleFor is { } rt)
+{
+    @* New rule from one transaction: start from its merchant name, edit it down to e.g. *YMCA*, and catch every variation. *@
+    <div class="popup-backdrop" @onclick="() => _ruleFor = null"></div>
+    <div class="popup" role="dialog" aria-modal="true" aria-labelledby="rule-title">
+        <div class="popup-head">
+            <h2 id="rule-title" class="h5 mb-0">New rule</h2>
+            <button type="button" class="btn-close" aria-label="Close" @onclick="() => _ruleFor = null"></button>
+        </div>
+        <p class="small text-muted mb-2">From <b>@rt.Description</b>. Shorten it to the part that's always there, e.g. <code>*YMCA*</code>, to catch every location and spelling.</p>
+        <PatternCategorizer InPopup="true" Categories="_cats" InitialPattern="@SuggestPattern(rt)" InitialCategoryId="rt.CategoryId" OnChanged="Reload" />
+        <div class="text-end mt-3"><button class="btn btn-outline-secondary" @onclick="() => _ruleFor = null">Close</button></div>
+    </div>
+}
 @if (_showPattern)
 {
     <PatternCategorizer Categories="_cats" OnChanged="Reload" />
@@ -127,6 +141,8 @@
                         <label class="tx-all" title="Also change every other @t.MerchantKey transaction when you pick a category here">
                             <input type="checkbox" class="form-check-input" checked="@AllFromMerchant(t)" @onchange="e => _allFor[t.Id] = e.Value is true" /> all
                         </label>
+                        <button type="button" class="tx-rule" title="New rule: match a pattern like *YMCA* instead of only this exact name" aria-label="New rule like @t.MerchantKey"
+                                @onclick="() => _ruleFor = t">+</button>
                     }
                     </div>
                 }
@@ -406,6 +422,10 @@
     }
 
     bool _showPattern;
+    Transaction? _ruleFor; // the transaction whose "+ rule" popup is open
+
+    /// <summary>A starting pattern from the merchant name, e.g. "ACT YMCA SAULT STE MARIE" → "*ACT YMCA SAULT STE MARIE*", ready to shorten.</summary>
+    static string SuggestPattern(Transaction t) => $"*{(t.MerchantKey.Length > 0 ? t.MerchantKey : t.Description).Trim()}*";
 
     /// <summary>Money in with a plus, money out with a minus, as bank statements show them.</summary>
     static string Signed(decimal amount) => (amount > 0 ? "+" : amount < 0 ? "−" : "") + Fmt.Money(Math.Abs(amount));

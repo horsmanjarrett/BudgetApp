@@ -90,7 +90,7 @@ public class HistoryTests
         var budget = new CategoryBudget { CategoryId = 1, Amount = 1000, Period = BudgetPeriod.Monthly, Category = new Category { Name = "Groceries" } };
 
         var r = Assert.Single(History.BudgetTrackRecord(rows, [budget], months, cal));
-        Assert.Equal((1, 1, 3), (r.Over, r.Close, r.Under));
+        Assert.Equal((1, 2, 2), (r.Over, r.Close, r.Under)); // 880 and 950 are past the default 75%
         Assert.Equal(880m, r.Typical);
         Assert.Equal(1000m, r.Suggested); // 80th percentile of 500, 700, 880, 950, 1200 is 1000
     }

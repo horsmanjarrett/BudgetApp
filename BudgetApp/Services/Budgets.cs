@@ -16,8 +16,23 @@ public record BudgetComparison(List<BudgetLine> Lines, bool Prorated, List<strin
 
 public static class Budgets
 {
-    /// <summary>"Close" once spending reaches this share of the budget, even if the pace looks fine.</summary>
-    public const double CloseAt = 0.9;
+    /// <summary>Default percent of a budget spent that counts as "Close" and as "Over"; each budget can set its own.</summary>
+    public const int DefaultCloseAt = 75, DefaultOverAt = 100;
+
+    public static (int CloseAt, int OverAt) Thresholds(CategoryBudget b) => (b.CloseAtPercent ?? DefaultCloseAt, b.OverAtPercent ?? DefaultOverAt);
+
+    /// <summary>
+    /// Over once <paramref name="overAt"/>% of the budget is spent, close from <paramref name="closeAt"/>%. A bill paid in full
+    /// (e.g. the mortgage at 99%) is done for the period, so "Close" only applies to day-to-day spending.
+    /// </summary>
+    public static BudgetStatus StatusFor(decimal spent, decimal budget, int closeAt, int overAt, bool billLike = false)
+    {
+        if (budget <= 0) return spent > 0 ? BudgetStatus.Over : BudgetStatus.OnTrack;
+        var percent = spent / budget * 100;
+        return percent >= overAt ? BudgetStatus.Over
+            : !billLike && percent >= closeAt ? BudgetStatus.Close
+            : BudgetStatus.OnTrack;
+    }
     const decimal AvgMonthDays = 365.25m / 12;
 
     public static string Label(BudgetStatus s) => s switch
@@ -109,10 +124,9 @@ public static class Budgets
             var elapsed = today.DayNumber - period.Start.DayNumber + 1;
             projected = Math.Round(spent * period.Days / elapsed, 2);
         }
-        // A bill paid in full is done for the period, so reaching 90% only matters for day-to-day spending.
-        var status = spent > budget ? BudgetStatus.Over
-            : projected > budget || (!billLike && budget > 0 && spent >= budget * (decimal)CloseAt) ? BudgetStatus.Close
-            : BudgetStatus.OnTrack;
+        var (closeAt, overAt) = Thresholds(b);
+        // A close percent you set yourself applies even to a bill.
+        var status = StatusFor(spent, budget, closeAt, overAt, billLike && b.CloseAtPercent is null);
         return new BudgetLine(b.CategoryId, b.Category?.Name ?? "", b.Period, period, budget, spent, projected, billLike, status);
     }
 

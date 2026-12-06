@@ -719,3 +719,26 @@ main { min-width: 0; }
 .multi-select-label { font-weight: 600; margin-right: .5rem; color: var(--ink-2); }
 .tx-filters .multi-select-button { min-width: 0; width: 10rem; }
 @media (max-width: 640.98px) { .tx-filters .tx-accounts { flex: 1 1 45%; } .tx-filters .multi-select-button { width: 100%; } }
+
+/* "+" beside the "all" box on Transactions: opens the New rule popup. */
+.tx-rule { display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%;
+    background: var(--surface); color: var(--rbc-blue); font-weight: 700; font-size: .85rem; line-height: 1; flex: none; }
+.tx-rule:hover, .tx-rule:focus-visible { border-color: var(--rbc-blue); background: var(--tint); }
+
+/* A popup window over the page. */
+.popup-backdrop { position: fixed; inset: 0; z-index: 1050; background: rgba(10, 20, 35, .45); }
+.popup { position: fixed; z-index: 1051; top: 8vh; left: 50%; transform: translateX(-50%); width: min(44rem, calc(100vw - 2rem)); max-height: 84vh; overflow-y: auto;
+    background: var(--surface); border-radius: 1rem; padding: 1.25rem 1.4rem; box-shadow: 0 20px 50px rgba(0, 0, 0, .3); }
+.popup-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: .6rem; }
+:root[data-bs-theme=dark] .popup .btn-close { filter: invert(1); }
+
+/* Budgets: "Close / over at" percent boxes. */
+.warn-at { display: flex; gap: .35rem; }
+.warn-at.off { opacity: .45; }
+.pct-field { position: relative; width: 4.6rem; }
+.pct-field > .form-control { padding-right: 1.35rem; text-align: right; -moz-appearance: textfield; }
+.pct-field > .form-control::-webkit-outer-spin-button, .pct-field > .form-control::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.pct-field > span { position: absolute; right: .55rem; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: .8rem; pointer-events: none; }
+
+/* Bills: an item the scan confirmed for you, not reviewed yet. */
+.guess-badge { background: var(--tint-blue); color: var(--rbc-blue); font-weight: 600; font-size: .7rem; vertical-align: middle; }

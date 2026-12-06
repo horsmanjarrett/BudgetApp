@@ -250,6 +250,11 @@ public class RecurringItem
     public bool Variable { get; set; }
     /// <summary>True once you've edited the amount or schedule; re-scanning history won't overwrite them.</summary>
     public bool UserEdited { get; set; }
+    /// <summary>
+    /// True once you've confirmed, dismissed, restored or edited it. Until then the scan makes its own guess: a regular schedule
+    /// from the same business is confirmed for you (shown as "guessed"), so the forecast has a starting point.
+    /// </summary>
+    public bool Reviewed { get; set; }
     public DateOnly LastSeen { get; set; }
     public decimal LastAmount { get; set; }
     /// <summary>The charge before the last one, to spot price changes like $145 → $155.</summary>

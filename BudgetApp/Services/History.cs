@@ -35,9 +35,9 @@ public record SeasonalLine(int CategoryId, string Name, decimal?[] ByMonth)
 
 public record MerchantMonth(Period Month, decimal Spent, int Visits);
 
-public record BudgetMonth(Period Month, decimal Budget, decimal Spent)
+public record BudgetMonth(Period Month, decimal Budget, decimal Spent, int CloseAt = Budgets.DefaultCloseAt, int OverAt = Budgets.DefaultOverAt)
 {
-    public BudgetStatus Status => Spent > Budget ? BudgetStatus.Over : Budget > 0 && Spent >= Budget * 0.9m ? BudgetStatus.Close : BudgetStatus.OnTrack;
+    public BudgetStatus Status => Budgets.StatusFor(Spent, Budget, CloseAt, OverAt);
 }
 
 /// <summary>A budget's record over past months, with what's typically spent and a budget that would usually hold.</summary>
@@ -171,7 +171,8 @@ public static class History
         var list = rows.ToList();
         var spentByMonth = months.Select(m => Budgets.SpentByCategory(list.Where(r => m.Contains(r.Date)))).ToList();
         return budgets.Select(b => new BudgetRecord(b.CategoryId, b.Category?.Name ?? "", b.Amount, b.Period,
-                months.Select((m, i) => new BudgetMonth(m, Budgets.Scale(b, m, cal), Math.Max(0, spentByMonth[i].GetValueOrDefault(b.CategoryId)))).ToList()))
+                months.Select((m, i) => new BudgetMonth(m, Budgets.Scale(b, m, cal), Math.Max(0, spentByMonth[i].GetValueOrDefault(b.CategoryId)),
+                    Budgets.Thresholds(b).CloseAt, Budgets.Thresholds(b).OverAt)).ToList()))
             .OrderByDescending(r => r.Over).ThenBy(r => r.Name).ToList();
     }
 

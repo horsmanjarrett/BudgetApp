@@ -142,10 +142,22 @@ public static class Recurring
             item.Occurrences = occ.Count;
             if (found is { } f && !item.UserEdited)
                 (item.Cadence, item.AnchorDate, item.SecondDay, item.Amount, item.Variable) = f;
+            // Not looked at yet: guess. A regular schedule from the same business is taken as a real bill or paycheque.
+            if (!item.Reviewed && found is { } g2)
+                item.Status = LooksLikeBill(g2.Item1, item.MoneyIn, category.Role) ? RecurringStatus.Confirmed : RecurringStatus.Suggested;
+            else if (!item.Reviewed && item.Status == RecurringStatus.Confirmed && found is null)
+                item.Status = RecurringStatus.Suggested; // a guess that stopped repeating
         }
         await db.SaveChangesAsync();
         return added;
     }
+
+    /// <summary>
+    /// The scan's guess for an item you haven't reviewed: anything on a regular schedule counts, except weekly spending
+    /// (a weekly coffee or grocery run isn't a bill) unless it's pay or a bill category.
+    /// </summary>
+    public static bool LooksLikeBill(RecurrenceCadence cadence, bool moneyIn, CategoryRole? role) =>
+        cadence != RecurrenceCadence.Weekly || moneyIn || role is CategoryRole.Paycheque or CategoryRole.Utilities or CategoryRole.Mortgage or CategoryRole.CardPayment;
 
     /// <summary>A regular schedule and similar amounts in a merchant's charges, or null if there isn't one (or it stopped).</summary>
     static (RecurrenceCadence, DateOnly, int?, decimal, bool)? Detect(List<(DateOnly Date, decimal Amount)> all, DateOnly today, bool amountsVary)

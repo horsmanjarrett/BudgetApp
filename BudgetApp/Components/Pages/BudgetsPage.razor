@@ -15,6 +15,10 @@ else
     {
         <div class="alert alert-success py-2">@_message</div>
     }
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger py-2">@_error</div>
+    }
 
     <div class="card mb-3"><div class="card-body">
         <h2 class="h5 mb-1">This month and pay period</h2>
@@ -48,7 +52,8 @@ else
         <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
             <div>
                 <h2 class="h5 mb-1">Set budgets</h2>
-                <p class="small text-muted mb-3">Spending categories only. Suggested = average spending in @_histLabel. Leave the amount blank for no budget.</p>
+                <p class="small text-muted mb-3">Spending categories only. Suggested = average spending in @_histLabel. Leave the amount blank for no budget.
+                    A budget shows <b>close</b> from @Budgets.DefaultCloseAt% spent and <b>over</b> from @Budgets.DefaultOverAt%; set your own percents for any budget under "Close / over at".</p>
             </div>
             <div class="d-flex gap-2">
                 <button class="btn btn-outline-primary" @onclick="FillSuggestions" disabled="@(!_edits.Any(e => e.Amount is null && e.Suggested > 0))">Fill blanks with suggestions</button>
@@ -58,7 +63,8 @@ else
         <Paged Items="_edits" Context="shown">
         <div class="table-responsive">
         <table class="table align-middle mb-0 budget-edit">
-            <thead><tr><th>Category</th><th class="text-end">Avg / month</th><th class="text-end">Suggested</th><th>Period</th><th>Budget</th><th></th></tr></thead>
+            <thead><tr><th>Category</th><th class="text-end">Avg / month</th><th class="text-end">Suggested</th><th>Period</th><th>Budget</th>
+                <th title="Percent of the budget spent that counts as close, and as over. Blank uses @Budgets.DefaultCloseAt% and @Budgets.DefaultOverAt%.">Close / over at</th><th></th></tr></thead>
             <tbody>
             @foreach (var e in shown)
             {
@@ -77,6 +83,14 @@ else
                         <div class="money-field">
                             <span>$</span>
                             <AmountBox @bind-Value="e.Amount" Class="form-control form-control-sm" Label="@($"Budget for {e.Name}")" Placeholder="none" />
+                        </div>
+                    </td>
+                    <td>
+                        <div class="warn-at @(e.Amount is null ? "off" : "")">
+                            <div class="pct-field"><input type="number" min="1" max="999" class="form-control form-control-sm" placeholder="@Budgets.DefaultCloseAt"
+                                   aria-label="@($"Close at percent for {e.Name}")" disabled="@(e.Amount is null)" @bind="e.CloseAt" /><span>%</span></div>
+                            <div class="pct-field"><input type="number" min="1" max="999" class="form-control form-control-sm" placeholder="@Budgets.DefaultOverAt"
+                                   aria-label="@($"Over at percent for {e.Name}")" disabled="@(e.Amount is null)" @bind="e.OverAt" /><span>%</span></div>
                         </div>
                     </td>
                     <td class="text-nowrap text-end">
@@ -116,16 +130,17 @@ else
         public decimal MonthlyAvg;
         public decimal? Amount, SavedAmount;
         public BudgetPeriod Period, SavedPeriod;
+        public int? CloseAt, SavedCloseAt, OverAt, SavedOverAt; // null = the defaults
         public Func<BudgetPeriod, decimal> SuggestFor = _ => 0;
         public decimal Suggested => SuggestFor(Period);
-        public bool Changed => Amount != SavedAmount || (Amount is not null && Period != SavedPeriod);
+        public bool Changed => Amount != SavedAmount || (Amount is not null && (Period != SavedPeriod || CloseAt != SavedCloseAt || OverAt != SavedOverAt));
     }
 
     List<BudgetLine>? _lines;
     List<Edit> _edits = [];
     Period _month = new(Today, Today, ""), _pay = new(Today, Today, "");
     string _histLabel = "";
-    string? _message;
+    string? _message, _error;
 
     bool Dirty => _edits.Any(e => e.Changed);
 
@@ -153,6 +168,7 @@ else
                 CategoryId = c.Id, Name = c.Name, MonthlyAvg = avg,
                 Amount = b?.Amount, SavedAmount = b?.Amount,
                 Period = b?.Period ?? BudgetPeriod.Monthly, SavedPeriod = b?.Period ?? BudgetPeriod.Monthly,
+                CloseAt = b?.CloseAtPercent, SavedCloseAt = b?.CloseAtPercent, OverAt = b?.OverAtPercent, SavedOverAt = b?.OverAtPercent,
                 // Round suggestions up to the next $10 so they're easy to read.
                 SuggestFor = p => Math.Ceiling((p == BudgetPeriod.PayPeriod ? avg * payDays / (365.25m / 12) : avg) / 10) * 10,
             };
@@ -178,6 +194,15 @@ else
 
     async Task Save()
     {
+        // Close has to come before over (e.g. close at 50%, over at 100%).
+        if (_edits.FirstOrDefault(e => e.Changed && e.Amount is not null && (e.CloseAt is < 1 || e.OverAt is < 1
+                || (e.CloseAt ?? Budgets.DefaultCloseAt) >= (e.OverAt ?? Budgets.DefaultOverAt))) is { } bad)
+        {
+            _message = null;
+            _error = $"{bad.Name}: close has to be a lower percent than over.";
+            return;
+        }
+        _error = null;
         await using var db = await DbFactory.CreateDbContextAsync();
         var existing = await db.CategoryBudgets.ToDictionaryAsync(b => b.CategoryId);
         foreach (var e in _edits.Where(e => e.Changed))
@@ -191,6 +216,7 @@ else
             if (b is null) db.CategoryBudgets.Add(b = new CategoryBudget { CategoryId = e.CategoryId });
             b.Amount = amount;
             b.Period = e.Period;
+            (b.CloseAtPercent, b.OverAtPercent) = (e.CloseAt, e.OverAt);
             b.UpdatedAt = DateTime.Now;
         }
         var n = await db.SaveChangesAsync();

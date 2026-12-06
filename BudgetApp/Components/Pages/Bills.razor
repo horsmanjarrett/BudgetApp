@@ -13,7 +13,8 @@ else
 {
     <p class="text-muted small">
         Paycheques, bills and subscriptions that repeat on a regular schedule, found in your imported history.
-        <b>Confirm</b> the ones that are real; only confirmed items feed the balance forecast on Reports and the Dashboard.
+        Anything that comes from the same business on a regular schedule is confirmed for you as a starting point and marked <b>guessed</b>;
+        <b>Dismiss</b> the ones that aren't real bills or income, and <b>Confirm</b> any suggestions that are. Only confirmed items feed the balance forecast on Reports and the Dashboard.
         Editing an amount or schedule keeps your version when history is re-scanned.
     </p>
 
@@ -39,9 +40,14 @@ else
         </div></div>
     }
 
-    <div class="d-flex gap-2 align-items-center mb-2">
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
         <button class="btn btn-sm btn-outline-primary" disabled="@_busy" @onclick="Rescan">Re-scan history</button>
         <span class="small text-muted">Runs automatically after each import.</span>
+        @if (_items.Any(Guessed))
+        {
+            <span class="ms-auto small text-muted">@_items.Count(Guessed) guessed</span>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="KeepGuesses">Keep all guesses</button>
+        }
     </div>
 
     @RenderSection("Confirmed", "Expected next, earliest first.", _items.Where(r => r.Status == RecurringStatus.Confirmed).ToList(), false)
@@ -158,7 +164,9 @@ else
                                     <div class="fw-semibold">@r.Name</div>
                                     <div class="small text-muted">@r.Account.Name@(r.Category is { } c ? $" · {c.Name}" : "")</div>
                                 </td>
-                                <td class="text-nowrap">@Recurring.Label(r.Cadence) <span class="small text-muted d-block">@r.Occurrences times@(r.UserEdited ? " · edited" : "")</span></td>
+                                <td class="text-nowrap">@Recurring.Label(r.Cadence)
+                                    @if (Guessed(r)) { <span class="badge guess-badge" title="Confirmed automatically because it repeats on a regular schedule. Dismiss it if it isn't a real bill or income.">guessed</span> }
+                                    <span class="small text-muted d-block">@r.Occurrences times@(r.UserEdited ? " · edited" : "")</span></td>
                                 <td class="text-nowrap">
                                     @o.Next.ToString("ddd MMM d")
                                     @if (o.Next <= Today) { <span class="badge text-bg-light border">due</span> }
@@ -170,9 +178,9 @@ else
                                 </td>
                                 <td class="small text-nowrap">@r.LastSeen.ToString("MMM d, yyyy")<span class="text-muted d-block num">@Fmt.Money(r.LastAmount)</span></td>
                                 <td class="text-end text-nowrap">
-                                    @if (suggested)
+                                    @if (suggested || Guessed(r))
                                     {
-                                        <button class="btn btn-sm btn-primary" @onclick="() => SetStatus(r, RecurringStatus.Confirmed)">Confirm</button>
+                                        <button class="btn btn-sm @(suggested ? "btn-primary" : "btn-outline-primary")" title="@(suggested ? "" : "Keep this guess")" @onclick="() => SetStatus(r, RecurringStatus.Confirmed)">@(suggested ? "Confirm" : "Keep")</button>
                                     }
                                     <button class="btn btn-sm btn-outline-secondary" @onclick="() => StartEdit(r)">Edit</button>
                                     <button class="btn btn-sm btn-link text-secondary" @onclick="() => SetStatus(r, RecurringStatus.Dismissed)">Dismiss</button>
@@ -186,6 +194,17 @@ else
             }
         </div></div>
     };
+
+    static bool Guessed(RecurringItem r) => r.Status == RecurringStatus.Confirmed && !r.Reviewed;
+
+    async Task KeepGuesses()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var n = await db.RecurringItems.Where(r => r.Status == RecurringStatus.Confirmed && !r.Reviewed)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Reviewed, true));
+        _message = $"Kept {n} guessed item(s).";
+        await Load(db);
+    }
 
     decimal PerMonth(bool moneyIn) => _items!.Where(r => r.Status == RecurringStatus.Confirmed && r.MoneyIn == moneyIn).Sum(Recurring.PerMonth);
 
@@ -215,6 +234,7 @@ else
         row.SecondDay = _editCadence == RecurrenceCadence.SemiMonthly ? Math.Clamp(_editSecond ?? 15, 1, 31) : null;
         row.Variable = false;
         row.UserEdited = true;
+        row.Reviewed = true;
         await db.SaveChangesAsync();
         _editing = null;
         _message = $"Saved {row.Name}.";
@@ -227,6 +247,7 @@ else
         var row = await db.RecurringItems.FindAsync(r.Id);
         if (row is null) return;
         row.Status = status;
+        row.Reviewed = true;
         await db.SaveChangesAsync();
         _message = null;
         await Load(db);
@@ -236,7 +257,7 @@ else
     {
         await using var db = await DbFactory.CreateDbContextAsync();
         var n = await db.RecurringItems.Where(r => r.Status == RecurringStatus.Suggested)
-            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, RecurringStatus.Confirmed));
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, RecurringStatus.Confirmed).SetProperty(r => r.Reviewed, true));
         _message = $"Confirmed {n} item(s).";
         await Load(db);
     }

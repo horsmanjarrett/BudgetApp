@@ -255,6 +255,12 @@ namespace BudgetApp.Migrations
                     b.Property<int>("CategoryId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("CloseAtPercent")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("OverAtPercent")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("Period")
                         .HasColumnType("INTEGER");
 
@@ -499,6 +505,9 @@ namespace BudgetApp.Migrations
                     b.Property<decimal?>("PreviousAmount")
                         .HasPrecision(18, 4)
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("Reviewed")
+                        .HasColumnType("INTEGER");
 
                     b.Property<int?>("SecondDay")
                         .HasColumnType("INTEGER");
