@@ -7,10 +7,21 @@
 
 <PageTitle>Transactions</PageTitle>
 
-<h1>Transactions</h1>
+<div class="tx-head">
+    <div>
+        <h1 class="mb-0">Transactions</h1>
+        <div class="tx-sub">@_total transaction@(_total == 1 ? "" : "s") · net <span class="num @(_sum >= 0 ? "tx-in" : "")">@Signed(_sum)</span></div>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-outline-primary" @onclick="() => _showPattern = !_showPattern">Categorize by pattern</button>
+        <button class="btn btn-primary" @onclick="() => _addingCash = !_addingCash">+ Cash spending</button>
+    </div>
+</div>
 
-<PatternCategorizer Categories="_cats" OnChanged="Reload" />
-
+@if (_showPattern)
+{
+    <PatternCategorizer Categories="_cats" OnChanged="Reload" />
+}
 @if (_addingCash)
 {
     <div class="card mb-3"><div class="card-body">
@@ -20,75 +31,85 @@
 
 @* Stays at the top of the window while you scroll, so you can filter from anywhere in the list. *@
 <div class="sticky-filters">
-<div class="filters">
-    <div><label class="form-label small">From</label><input type="date" class="form-control" @bind="From" @bind:after="Reload" /></div>
-    <div><label class="form-label small">To</label><input type="date" class="form-control" @bind="To" @bind:after="Reload" /></div>
-    <div><label class="form-label small">Search</label><input type="search" class="form-control" placeholder="Description or merchant" @bind="Search" @bind:event="oninput" @bind:after="Reload" /></div>
-    <div>
-        <label class="form-label small">Account</label>
-        <select class="form-select" @bind="AccountId" @bind:after="Reload">
+    <div class="tx-filters">
+        <div class="tx-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
+            <input type="search" class="form-control" placeholder="Search transactions" title="Searches descriptions and merchant names" aria-label="Search" @bind="Search" @bind:event="oninput" @bind:after="Reload" />
+        </div>
+        <select class="form-select" aria-label="Account" @bind="AccountId" @bind:after="Reload">
             <option value="0">All accounts</option>
             @foreach (var a in _accounts) { <option value="@a.Id">@a.Name</option> }
         </select>
-    </div>
-    <div>
-        <label class="form-label small">Category</label>
-        <select class="form-select" @bind="CategoryFilter" @bind:after="Reload">
+        <select class="form-select" aria-label="Category" @bind="CategoryFilter" @bind:after="Reload">
             <option value="-1">All categories</option>
             <option value="0">Uncategorized</option>
             @foreach (var c in _cats) { <option value="@c.Id">@c.Name</option> }
         </select>
+        <div class="tx-dates">
+            <input type="date" class="form-control" aria-label="From" title="From" @bind="From" @bind:after="Reload" />
+            <span>to</span>
+            <input type="date" class="form-control" aria-label="To" title="To" @bind="To" @bind:after="Reload" />
+        </div>
+        <label class="tx-toggle @(Review ? "on" : "")">
+            <input type="checkbox" @bind="Review" @bind:after="Reload" /> Needs review
+        </label>
     </div>
-    <div class="form-check align-self-end mb-2">
-        <input type="checkbox" class="form-check-input" id="review" @bind="Review" @bind:after="Reload" />
-        <label class="form-check-label" for="review">Needs review only</label>
-    </div>
-</div>
-<div class="d-flex flex-wrap gap-3 align-items-center">
-    <span class="text-muted">@_total transaction(s) · net @Fmt.Money(_sum)</span>
-    @if (_page.Any(t => t.NeedsReview && t.CategoryId != null))
+    @if (_message is not null || _page.Any(t => t.NeedsReview && t.CategoryId != null))
     {
-        <button class="btn btn-sm btn-outline-success" @onclick="AcceptPage">Confirm all suggested categories on this page</button>
+        <div class="tx-notes">
+            @if (_message is not null)
+            {
+                <span class="tx-message">@_message
+                    @if (_change is { OthersChanged: > 0 }) { <button class="btn btn-sm btn-link py-0" @onclick="UndoChange">Undo the others</button> }
+                </span>
+            }
+            @if (_page.Any(t => t.NeedsReview && t.CategoryId != null))
+            {
+                <button class="btn btn-sm btn-outline-success ms-auto" @onclick="AcceptPage">Confirm all suggested categories on this page</button>
+            }
+        </div>
     }
-    <button class="btn btn-sm btn-outline-primary ms-auto" @onclick="() => _addingCash = !_addingCash">+ Cash spending</button>
-</div>
-@if (_message is not null)
-{
-    <div class="small text-success mt-1">
-        @_message
-        @if (_change is { OthersChanged: > 0 }) { <button class="btn btn-sm btn-link py-0" @onclick="UndoChange">Undo the others</button> }
-    </div>
-}
 </div>
 
+<div class="tx-list">
 <div class="table-responsive">
-<table class="table table-sm align-middle">
+<table class="table tx-table align-middle mb-0">
     <thead>
-        <tr><th>Date</th><th>Description</th><th>Account</th><th class="text-end">Amount</th><th>Category</th><th>Whose</th><th>Source</th><th></th></tr>
+        <tr><th>Description</th><th>Category</th><th>Whose</th><th class="text-end">Amount</th><th><span class="visually-hidden">Actions</span></th></tr>
     </thead>
     <tbody>
-    @foreach (var t in _page)
+    @foreach (var day in _page.GroupBy(t => t.Date))
     {
-        <tr @key="t.Id" class="@(t.NeedsReview ? "table-warning" : "")">
-            <td class="text-nowrap">@t.Date.ToString("yyyy-MM-dd")</td>
-            <td>@t.Description<div class="small text-muted">
-                @if (t.AddedFromTransfer) { <span title="Added from the other account's statement so this balance is current. Replaced by the bank's record when you import this account.">filled in from the transfer</span> }
-                else if (CashService.IsMatch(t)) { <span title="Added with the cash spending it matches, so the Cash account stays at $0. Not counted as income.">matches the cash spending</span> }
-                else { @t.MerchantKey }
-                @if (_cashParts.GetValueOrDefault(t.Id) is { Count: > 0 } parts)
-                {
-                    <span class="badge text-bg-light border ms-1" title="Cash paid at the same time, counted as spending too">+ @Fmt.Money(-parts.Sum(p => p.Amount)) cash</span>
-                }
-            </div></td>
-            <td class="small text-nowrap">@t.Account.Name</td>
-            <td class="text-end text-nowrap num @(t.Amount > 0 ? "text-success" : "")">@Fmt.Money(t.Amount)@(t.Currency != "CAD" ? " " + t.Currency : "")</td>
-            <td>
+        <tr @key="day.Key" class="tx-day">
+            <td colspan="4">@day.Key.ToString("dddd, MMMM d, yyyy")</td>
+            <td class="text-end num">@(day.Count() > 1 ? Signed(day.Sum(t => t.Amount)) : "")</td>
+        </tr>
+        @foreach (var t in day)
+        {
+        <tr @key="t.Id" class="tx-row @(t.NeedsReview ? "review" : "")">
+            <td class="tx-desc">
+                <div class="tx-name"><span>@t.Description</span><span class="tx-amount-m num @(t.Amount > 0 ? "tx-in" : "")">@Signed(t.Amount)</span></div>
+                <div class="tx-meta">
+                    @if (t.AddedFromTransfer) { <span title="Added from the other account's statement so this balance is current. Replaced by the bank's record when you import this account.">Filled in from the transfer</span> }
+                    else if (CashService.IsMatch(t)) { <span title="Added with the cash spending it matches, so the Cash account stays at $0. Not counted as income.">Matches the cash spending</span> }
+                    else if (t.MerchantKey.Length > 0) { <span>@t.MerchantKey</span> }
+                    <span>@t.Account.Name</span>
+                    @if (t.CashPairId is not null) { <span class="tx-pill" title="Added by you, paid in cash">Cash</span> }
+                    else if (t.Splits.Count > 0) { <span class="tx-pill">Split</span> }
+                    else { <span class="tx-pill @Pill(t.CategorySource)" title="@SourceHint(t.CategorySource)">@SourceLabel(t.CategorySource)</span> }
+                    @if (_cashParts.GetValueOrDefault(t.Id) is { Count: > 0 } parts)
+                    {
+                        <span class="tx-pill cash" title="Cash paid at the same time, counted as spending too">+ @Fmt.Money(-parts.Sum(p => p.Amount)) cash</span>
+                    }
+                </div>
+            </td>
+            <td class="tx-cat">
                 @if (t.Splits.Count > 0)
                 {
                     <div class="small">
                         @foreach (var s in t.Splits)
                         {
-                            <div>@(s.Category?.Name ?? "Uncategorized") <span class="num text-muted">@Fmt.Money(Math.Abs(s.Amount))</span>@(s.Note is null ? "" : " · " + s.Note)</div>
+                            <div><span class="cat-dot" style="background:@(s.Category is { } sc ? CategoryColors.For(sc) : CategoryColors.Uncategorized)"></span>@(s.Category?.Name ?? "Uncategorized") <span class="num text-muted">@Fmt.Money(Math.Abs(s.Amount))</span>@(s.Note is null ? "" : " · " + s.Note)</div>
                         }
                     </div>
                 }
@@ -98,15 +119,15 @@
                 }
                 else
                 {
-                    <div class="d-flex align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-1">
                     <span class="cat-dot" style="background:@(t.CategoryId is { } cid ? _cats.FirstOrDefault(c => c.Id == cid) is { } cat ? CategoryColors.For(cat) : CategoryColors.Uncategorized : CategoryColors.Uncategorized)"></span>
-                    <select class="form-select form-select-sm" style="min-width:10rem" value="@(t.CategoryId?.ToString() ?? "")" @onchange="e => ChangeCategory(t, e.Value as string)">
-                        <option value="">— Uncategorized —</option>
+                    <select class="form-select form-select-sm ghost-select @(t.CategoryId is null ? "empty" : "")" aria-label="Category" value="@(t.CategoryId?.ToString() ?? "")" @onchange="e => ChangeCategory(t, e.Value as string)">
+                        <option value="">Uncategorized</option>
                         @foreach (var c in _cats) { <option value="@c.Id">@c.Name</option> }
                     </select>
                     @if (t.MerchantKey.Length > 0)
                     {
-                        <label class="form-check small text-nowrap mb-0" title="Also change every other @t.MerchantKey transaction when you pick a category here">
+                        <label class="tx-all" title="Also change every other @t.MerchantKey transaction when you pick a category here">
                             <input type="checkbox" class="form-check-input" checked="@AllFromMerchant(t)" @onchange="e => _allFor[t.Id] = e.Value is true" /> all
                         </label>
                     }
@@ -115,7 +136,7 @@
                 @if (PaybackPayer(t) is var categoryPayer && (categoryPayer is not null || t.ReimburserId is not null))
                 {
                     @* Only for transactions in a category a business pays back (or already marked as paid back). *@
-                    <select class="form-select form-select-sm reimb-select mt-1 @(t.ReimburserId is not null || (categoryPayer is not null && !t.NotReimbursed) ? "reimb-on" : "")"
+                    <select class="form-select form-select-sm reimb-select ghost-select mt-1 @(t.ReimburserId is not null || (categoryPayer is not null && !t.NotReimbursed) ? "reimb-on" : "")"
                             value="@(t.NotReimbursed ? "no" : t.ReimburserId?.ToString() ?? "")" @onchange="e => SetPayback(t, e.Value as string)"
                             title="@(t.Amount < 0 ? "Will a business pay this back?" : "Is this a payment from a business paying you back?")" aria-label="Paid back">
                         @if (t.Amount < 0)
@@ -133,40 +154,37 @@
                 }
             </td>
             <td>
-                <select class="form-select form-select-sm owner-select" value="@(t.Owner?.ToString() ?? "")" title="Who this was for" @onchange="e => SetOwner(t, e.Value as string)">
-                    <option value="">@_people.Name(t.Account.Owner) (account)</option>
+                <select class="form-select form-select-sm ghost-select owner-select" value="@(t.Owner?.ToString() ?? "")" title="Who this was for" aria-label="Whose" @onchange="e => SetOwner(t, e.Value as string)">
+                    <option value="">@_people.Name(t.Account.Owner)</option>
                     @foreach (var (o, n) in _people.All) { <option value="@o">@n</option> }
                 </select>
             </td>
-            <td>
-                @if (t.CashPairId is not null) { <span class="badge text-bg-light border" title="Added by you, paid in cash">Cash</span> }
-                else { <span class="badge @(t.Splits.Count > 0 ? "text-bg-info" : Badge(t.CategorySource))" title="@SourceHint(t.CategorySource)">@(t.Splits.Count > 0 ? "Split" : SourceLabel(t.CategorySource))</span> }
-            </td>
-            <td class="text-nowrap">
+            <td class="tx-amount num @(t.Amount > 0 ? "tx-in" : "")">@Signed(t.Amount)@(t.Currency != "CAD" ? " " + t.Currency : "")</td>
+            <td class="tx-actions">
                 @if (t.NeedsReview && t.CategoryId != null)
                 {
-                    <button class="btn btn-sm btn-outline-success" title="Category is right" @onclick="() => Accept(t)">✓</button>
+                    <button class="btn btn-sm btn-success tx-ok" title="Category is right" @onclick="() => Accept(t)">✓ OK</button>
                 }
                 @if (!CashService.IsMatch(t))
                 {
-                    <button class="btn btn-sm btn-link" title="Divide this transaction across categories" @onclick="() => OpenSplit(t)">@(t.Splits.Count > 0 ? "Edit split" : "Split")</button>
+                    <button class="tx-link" title="Divide this transaction across categories" @onclick="() => OpenSplit(t)">@(t.Splits.Count > 0 ? "Edit split" : "Split")</button>
                 }
                 @if (t.CashPairId is not null)
                 {
-                    <button class="btn btn-sm btn-link text-danger" title="Remove this cash spending and the money in that matches it" @onclick="() => RemoveCash(t)">Remove</button>
+                    <button class="tx-link danger" title="Remove this cash spending and the money in that matches it" @onclick="() => RemoveCash(t)">Remove</button>
                 }
                 else if (t.Amount < 0 && !t.AddedFromTransfer)
                 {
-                    <button class="btn btn-sm btn-link" title="Paid part of this in cash too? Add the cash part as spending" @onclick="() => _cashFor = _cashFor == t.Id ? null : t.Id">Cash</button>
+                    <button class="tx-link" title="Paid part of this in cash too? Add the cash part as spending" @onclick="() => _cashFor = _cashFor == t.Id ? null : t.Id">Cash</button>
                 }
-                <button class="btn btn-sm @(_files.GetValueOrDefault(t.Id)?.Count > 0 ? "btn-outline-primary" : "btn-link text-muted")" title="Receipts and documents"
+                <button class="tx-link @(_files.GetValueOrDefault(t.Id)?.Count > 0 ? "has" : "")" title="Receipts and documents"
                         @onclick="() => _filesFor = _filesFor == t.Id ? null : t.Id">Receipts@(_files.GetValueOrDefault(t.Id)?.Count > 0 ? $" ({_files[t.Id].Count})" : "")</button>
             </td>
         </tr>
         @if (_filesFor == t.Id)
         {
             <tr @key="(t.Id, 'F')" class="split-editor">
-                <td colspan="8">
+                <td colspan="5">
                     <ReceiptsPanel Transaction="t" Files="FilesFor(t)" OnChanged="FilesChanged" />
                 </td>
             </tr>
@@ -174,7 +192,7 @@
         @if (_splitFor == t.Id)
         {
             <tr @key="(t.Id, 'S')" class="split-editor">
-                <td colspan="8">
+                <td colspan="5">
                     <SplitEditor Transaction="t" Categories="_cats" OnDone="SplitDone" OnCancel="() => _splitFor = null" />
                 </td>
             </tr>
@@ -182,14 +200,20 @@
         @if (_cashFor == t.Id)
         {
             <tr @key="(t.Id, 'C')" class="split-editor">
-                <td colspan="8">
+                <td colspan="5">
                     <CashEditor For="t" Categories="_cats" People="_people" OnDone="CashChanged" OnCancel="() => _cashFor = null" />
                 </td>
             </tr>
         }
+        }
+    }
+    @if (_page.Count == 0)
+    {
+        <tr><td colspan="5" class="text-center text-muted py-5">No transactions match these filters.</td></tr>
     }
     </tbody>
 </table>
+</div>
 </div>
 
 <Pager Total="_total" Page="_pageIndex" PageChanged="GoTo" @bind-PageSize="_pageSize" />
@@ -384,12 +408,16 @@
         await GoTo(_pageIndex);
     }
 
-    static string Badge(CategorySource s) => s switch
+    bool _showPattern;
+
+    /// <summary>Money in with a plus, money out with a minus, as bank statements show them.</summary>
+    static string Signed(decimal amount) => (amount > 0 ? "+" : amount < 0 ? "−" : "") + Fmt.Money(Math.Abs(amount));
+
+    static string Pill(CategorySource s) => s switch
     {
-        CategorySource.Manual => "text-bg-success",
-        CategorySource.History => "text-bg-primary",
-        CategorySource.Rule => "text-bg-secondary",
-        _ => "text-bg-warning",
+        CategorySource.Manual => "ok",
+        CategorySource.None => "warn",
+        _ => "",
     };
     static string SourceLabel(CategorySource s) => s switch
     {
