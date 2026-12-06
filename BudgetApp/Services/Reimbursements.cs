@@ -26,6 +26,42 @@ public static class Reimbursements
     public static bool Matches(Transaction t, Reimburser p) => p.MatchText.Trim() is { Length: > 0 } m
         && (t.Description.Contains(m, StringComparison.OrdinalIgnoreCase) || t.MerchantKey.Contains(m, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// Pay, not a payback: a payroll deposit, or money in that's in the Paycheque category. The same employer often pays
+    /// both your wages and your expense claims, so its name alone would otherwise file every paycheque as a payback.
+    /// </summary>
+    public static bool LooksLikePay(Transaction t, IReadOnlySet<int> paychequeCategories) =>
+        t.Description.Contains("PAYROLL", StringComparison.OrdinalIgnoreCase)
+        || t.MerchantKey.Contains("PAYROLL", StringComparison.OrdinalIgnoreCase)
+        || (t.CategoryId is { } c && paychequeCategories.Contains(c));
+
+    static async Task<HashSet<int>> PaychequeCategoriesAsync(BudgetDb db) =>
+        (await db.Categories.Where(c => c.Role == CategoryRole.Paycheque).Select(c => c.Id).ToListAsync()).ToHashSet();
+
+    /// <summary>
+    /// Puts paycheques that were filed as paybacks automatically (before <see cref="LooksLikePay"/> existed) back in the
+    /// Paycheque category, so they count as income again. Ones you marked as a payback yourself are left alone.
+    /// </summary>
+    public static async Task<int> UnfilePayAsync(BudgetDb db)
+    {
+        var pay = await db.Categories.Where(c => c.Role == CategoryRole.Paycheque).Select(c => (int?)c.Id).FirstOrDefaultAsync();
+        var filed = await db.Transactions
+            .Where(t => t.Amount > 0 && t.ReimburserId != null && t.CategorySource != CategorySource.Manual
+                        && (t.Description.ToUpper().Contains("PAYROLL") || t.MerchantKey.ToUpper().Contains("PAYROLL")))
+            .ToListAsync();
+        if (filed.Count == 0) return 0;
+        var ids = filed.Select(t => t.Id).ToList();
+        await db.TransactionSplits.Where(s => ids.Contains(s.TransactionId)).ExecuteDeleteAsync();
+        foreach (var t in filed)
+        {
+            (t.ReimburserId, t.NotReimbursed) = (null, false);
+            t.CategoryId = pay;
+            (t.CategorySource, t.NeedsReview) = pay is null ? (CategorySource.None, true) : (CategorySource.Rule, true);
+        }
+        await db.SaveChangesAsync();
+        return filed.Count;
+    }
+
     /// <summary>Paying back oldest first: how much of each expense is still owed after the payments so far.</summary>
     public static List<OwedItem> Outstanding(IEnumerable<OwedItem> expensesOldestFirst, decimal paid)
     {
@@ -125,14 +161,16 @@ public static class Reimbursements
     /// <summary>Finds money in from each business (by its match text) that isn't filed yet, and files it. Returns how many.</summary>
     public static async Task<int> MatchPaymentsAsync(BudgetDb db)
     {
+        await UnfilePayAsync(db);
         var payers = await db.Reimbursers.AsNoTracking().Where(p => p.MatchText != "").ToListAsync();
         if (payers.Count == 0) return 0;
+        var paycheques = await PaychequeCategoriesAsync(db);
         var candidates = await db.Transactions.AsNoTracking()
             .Where(t => t.Amount > 0 && t.ReimburserId == null && !t.NotReimbursed)
             .OrderBy(t => t.Date).ThenBy(t => t.Id).ToListAsync();
         var filed = 0;
         foreach (var t in candidates)
-            if (payers.FirstOrDefault(p => Matches(t, p)) is { } p)
+            if (!LooksLikePay(t, paycheques) && payers.FirstOrDefault(p => Matches(t, p)) is { } p)
             {
                 await ApplyPaymentAsync(db, t.Id, p.Id);
                 filed++;
@@ -147,6 +185,8 @@ public static class Reimbursements
         if (t.Amount > 0 && payerId is { } p)
         {
             await ApplyPaymentAsync(db, t.Id, p);
+            // Your choice, so UnfilePayAsync never undoes it.
+            await db.Transactions.Where(x => x.Id == t.Id && x.ReimburserId == p).ExecuteUpdateAsync(x => x.SetProperty(y => y.CategorySource, CategorySource.Manual));
             return;
         }
         if (t.Amount > 0 && t.ReimburserId is not null)

@@ -34,11 +34,8 @@
             @if (_edit.Source == GoalSource.Account)
             {
                 <div class="col-md-4">
-                    <label class="form-label small">Account</label>
-                    <select class="form-select" @bind="_edit.AccountId">
-                        <option value="">— pick —</option>
-                        @foreach (var a in _accounts.Values.OrderBy(a => a.Name)) { <option value="@a.Id">@a.Name</option> }
-                    </select>
+                    <label class="form-label small">Accounts <span class="text-muted">(balances add up)</span></label>
+                    <MultiSelect TKey="int" Options="AccountRoles.Options(_accounts.Values)" Selected="_editAccounts" NoneText="Pick one or more" Class="d-block" />
                     <div class="form-text">Set a known balance for it on Accounts so this is accurate.</div>
                 </div>
             }
@@ -120,6 +117,7 @@
     List<Category> _cats = [];
     People _people = People.Default;
     SavingsGoal? _edit;
+    HashSet<int> _editAccounts = [];
     string? _error;
 
     protected override Task OnInitializedAsync() => Load();
@@ -143,6 +141,7 @@
             StartDate = Today, Source = GoalSource.Category,
             CategoryId = _cats.FirstOrDefault(c => c.Role == CategoryRole.Savings)?.Id,
         };
+        _editAccounts = [];
     }
 
     void Edit(SavingsGoal g)
@@ -151,18 +150,20 @@
         _edit = new SavingsGoal
         {
             Id = g.Id, Name = g.Name, Target = g.Target, StartDate = g.StartDate, TargetDate = g.TargetDate, Source = g.Source,
-            AccountId = g.AccountId, CategoryId = g.CategoryId, ManualAmount = g.ManualAmount, Owner = g.Owner,
+            AccountId = g.AccountId, MoreAccountIds = g.MoreAccountIds, CategoryId = g.CategoryId, ManualAmount = g.ManualAmount, Owner = g.Owner,
         };
+        _editAccounts = [.. g.AccountIds()];
     }
 
     async Task Save()
     {
         var e = _edit!;
+        e.SetAccountIds(AccountRoles.Options(_accounts.Values).Select(o => o.Key).Where(_editAccounts.Contains));
         _error = e switch
         {
             { Name.Length: 0 } => "Give the goal a name.",
             { Target: <= 0 } => "Enter a target amount.",
-            { Source: GoalSource.Account, AccountId: null } => "Pick the account.",
+            { Source: GoalSource.Account, AccountId: null } => "Pick at least one account.",
             { Source: GoalSource.Category, CategoryId: null } => "Pick the category.",
             _ => null,
         };
@@ -184,7 +185,8 @@
 
     string SourceLabel(SavingsGoal g) => g.Source switch
     {
-        GoalSource.Account => "balance of " + (_accounts.GetValueOrDefault(g.AccountId ?? 0)?.Name ?? "?"),
+        GoalSource.Account => (g.AccountIds().Count > 1 ? "balances of " : "balance of ")
+            + (string.Join(" + ", g.AccountIds().Select(id => _accounts.GetValueOrDefault(id)?.Name).OfType<string>()) is { Length: > 0 } names ? names : "?"),
         GoalSource.Category => "money moved to " + (_cats.FirstOrDefault(c => c.Id == g.CategoryId)?.Name ?? "?") + $" since {g.StartDate:MMM d, yyyy}",
         _ => "entered by hand",
     };

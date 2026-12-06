@@ -29,25 +29,8 @@
         <PayScheduleEditor Schedule="Filter.Calendar.Pay" OnSaved="pay => Change(() => Filter.SetPaySchedule(pay))" />
     }
 
-    <div class="acct-groups mb-2">
-        @foreach (var group in AccountRoles.Groups)
-        {
-            var accounts = Accounts.Where(a => AccountRoles.Group(a.Role) == group).Select(a => a.Id).ToList();
-            if (accounts.Count == 0) continue;
-            <div class="acct-group">
-                <div class="fw-semibold">
-                    @group
-                    <button class="btn btn-link btn-sm py-0" @onclick="() => Change(() => ReportFilter.Set(Filter.Accounts, accounts, true))">all</button>
-                    <button class="btn btn-link btn-sm py-0 px-0" @onclick="() => Change(() => ReportFilter.Set(Filter.Accounts, accounts, false))">none</button>
-                </div>
-                @foreach (var a in Accounts.Where(a => AccountRoles.Group(a.Role) == group))
-                {
-                    <label class="form-check">
-                        <input type="checkbox" class="form-check-input" checked="@Filter.Accounts.Contains(a.Id)" @onchange="e => Toggle(Filter.Accounts, a.Id, e)" /> @a.Name
-                    </label>
-                }
-            </div>
-        }
+    <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
+        <MultiSelect TKey="int" Label="Accounts" Options="AccountOptions" Selected="Filter.Accounts" OnChanged="Changed" NoneText="No accounts" />
         @if (Accounts.Count == 0) { <span class="text-muted small">No accounts yet. <a href="import">Import statements</a>.</span> }
     </div>
 
@@ -107,6 +90,9 @@
     [Parameter] public EventCallback OnChanged { get; set; }
 
     Task Changed() => OnChanged.InvokeAsync();
+
+    /// <summary>Accounts for the dropdown, grouped as chequing / savings / VISA / cash.</summary>
+    IReadOnlyList<(int, string, string?)> AccountOptions => AccountRoles.Options(Accounts);
 
     Task Change(Action change)
     {

@@ -119,4 +119,63 @@ public class ReimbursementDbTests : IDisposable
         Assert.Null((await check.Transactions.SingleAsync(t => t.Id == lunch.Id)).ReimburserId);
         Assert.Null((await check.Categories.SingleAsync(c => c.Id == _work.Id)).ReimburserId);
     }
+
+    /// <summary>An employer that pays both wages and expense claims: "ACME" is in both deposits.</summary>
+    Category Paycheque() => _db.Add(new Category { Name = "Paycheque", Kind = CategoryKind.Income, Role = CategoryRole.Paycheque });
+
+    [Fact]
+    public async Task Paycheques_from_the_same_employer_are_not_filed_as_paybacks()
+    {
+        Expenses();
+        var pay = Paycheque();
+        await using (var db = _db.New())
+            await db.Reimbursers.Where(r => r.Id == _acme.Id).ExecuteUpdateAsync(s => s.SetProperty(r => r.MatchText, "ACME"));
+        var payroll = _db.Txn(_chequing, Sep(15), 2400, "Payroll Deposit ACME CORP");
+        var categorized = _db.Txn(_chequing, Sep(16), 2400, "ACME CORP DIRECT DEP", pay.Id, CategorySource.History);
+        var claim = _db.Txn(_chequing, Sep(20), 120, "ACME EXP PAYMENT");
+
+        await using (var db = _db.New())
+            Assert.Equal(1, await Reimbursements.MatchPaymentsAsync(db));
+
+        await using var check = _db.New();
+        Assert.Null((await check.Transactions.SingleAsync(t => t.Id == payroll.Id)).ReimburserId);
+        Assert.Equal(pay.Id, (await check.Transactions.SingleAsync(t => t.Id == categorized.Id)).CategoryId);
+        Assert.Equal(_acme.Id, (await check.Transactions.SingleAsync(t => t.Id == claim.Id)).ReimburserId);
+    }
+
+    [Fact]
+    public async Task A_paycheque_filed_as_a_payback_automatically_goes_back_to_income()
+    {
+        Expenses();
+        var pay = Paycheque();
+        var payroll = _db.Txn(_chequing, Sep(15), 2400, "Payroll Deposit ACME CORP");
+        await using (var db = _db.New())
+            await Reimbursements.ApplyPaymentAsync(db, payroll.Id, _acme.Id); // what the old matcher did
+
+        await using (var db = _db.New())
+            Assert.Equal(1, await Reimbursements.UnfilePayAsync(db));
+
+        await using var check = _db.New();
+        var t = await check.Transactions.Include(x => x.Splits).SingleAsync(x => x.Id == payroll.Id);
+        Assert.Equal(((int?)null, pay.Id, 0, true), (t.ReimburserId, t.CategoryId, t.Splits.Count, t.NeedsReview));
+        Assert.Equal(150m, (await Reimbursements.StatusAsync(check)).Single().Owed);
+        var rows = await Reporting.LoadRowsAsync(check, Sep(1), Sep(30));
+        Assert.Equal(2400m, Reporting.MoneyIn(rows));
+    }
+
+    [Fact]
+    public async Task A_payroll_deposit_you_marked_as_a_payback_yourself_stays_that_way()
+    {
+        Expenses();
+        Paycheque();
+        var payroll = _db.Txn(_chequing, Sep(15), 120, "Payroll Deposit ACME EXPENSE CLAIM");
+        await using (var db = _db.New())
+            await Reimbursements.SetAsync(db, payroll.Id, _acme.Id, notReimbursed: false);
+
+        await using (var db = _db.New())
+            Assert.Equal(0, await Reimbursements.UnfilePayAsync(db));
+
+        await using var check = _db.New();
+        Assert.Equal(_acme.Id, (await check.Transactions.SingleAsync(t => t.Id == payroll.Id)).ReimburserId);
+    }
 }

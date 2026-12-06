@@ -36,10 +36,7 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
             <input type="search" class="form-control" placeholder="Search" title="Searches descriptions and merchant names" aria-label="Search" @bind="Search" @bind:event="oninput" @bind:after="Reload" />
         </div>
-        <select class="form-select" aria-label="Account" @bind="AccountId" @bind:after="Reload">
-            <option value="0">All accounts</option>
-            @foreach (var a in _accounts) { <option value="@a.Id">@a.Name</option> }
-        </select>
+        <MultiSelect TKey="int" Options="AccountRoles.Options(_accounts)" Selected="_accountIds" OnChanged="Reload" NoneText="All accounts" AriaLabel="Accounts" Class="tx-accounts" />
         <select class="form-select" aria-label="Category" @bind="CategoryFilter" @bind:after="Reload">
             <option value="-1">All categories</option>
             <option value="0">Uncategorized</option>
@@ -225,7 +222,7 @@
 
     DateOnly? From, To;
     string Search = "";
-    int AccountId;
+    readonly HashSet<int> _accountIds = []; // none ticked = every account
     int CategoryFilter = -1;
     bool Review;
 
@@ -280,7 +277,7 @@
         if (From is { } f) q = q.Where(t => t.Date >= f);
         if (To is { } e) q = q.Where(t => t.Date <= e);
         if (!string.IsNullOrWhiteSpace(Search)) { var find = Search.Trim().ToUpper(); q = q.Where(t => t.Description.ToUpper().Contains(find) || t.MerchantKey.ToUpper().Contains(find)); }
-        if (AccountId > 0) q = q.Where(t => t.AccountId == AccountId);
+        if (_accountIds.Count > 0) { var ids = _accountIds.ToList(); q = q.Where(t => ids.Contains(t.AccountId)); }
         if (CategoryFilter == 0) q = q.Where(t => t.CategoryId == null && !t.Splits.Any());
         else if (CategoryFilter > 0) q = q.Where(t => t.CategoryId == CategoryFilter || t.Splits.Any(s => s.CategoryId == CategoryFilter));
         if (Review) q = q.Where(t => t.NeedsReview);

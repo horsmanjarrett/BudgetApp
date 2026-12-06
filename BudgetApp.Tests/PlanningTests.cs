@@ -77,4 +77,18 @@ public class PlanningTests
         Assert.Equal(status, p.Status);
         Assert.Equal(1000 - saved, p.Remaining);
     }
+
+    [Fact]
+    public void An_account_goal_adds_up_every_account_picked()
+    {
+        var goal = new SavingsGoal { Target = 10_000, Source = GoalSource.Account, StartDate = Today.AddDays(-100) };
+        goal.SetAccountIds([2, 1, 2]);
+        Assert.Equal((2, "1"), (goal.AccountId!.Value, goal.MoreAccountIds));
+        Assert.Equal([2, 1], goal.AccountIds());
+        TxRow[] rows = [Row(Today.AddDays(-10), 1500, accountId: 1), Row(Today.AddDays(-10), 2500, accountId: 2)];
+
+        var p = Planning.Progress(goal, rows, Accounts);
+
+        Assert.Equal(4000m, p.Saved);
+    }
 }

@@ -569,6 +569,11 @@ namespace BudgetApp.Migrations
                         .HasPrecision(18, 4)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("MoreAccountIds")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT")
+                        .UseCollation("NOCASE");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)

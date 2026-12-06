@@ -276,12 +276,27 @@ public class SavingsGoal
     public DateOnly StartDate { get; set; }
     public DateOnly? TargetDate { get; set; }
     public GoalSource Source { get; set; }
+    /// <summary>For an account goal: the first account; any others are in <see cref="MoreAccountIds"/>.</summary>
     public int? AccountId { get; set; }
+    /// <summary>More accounts whose balances add up to an account goal, as "4,7" (e.g. savings and a TFSA).</summary>
+    [MaxLength(200)] public string? MoreAccountIds { get; set; }
     public int? CategoryId { get; set; }
     /// <summary>Saved so far for a manual goal, or a starting amount added to category contributions.</summary>
     public decimal ManualAmount { get; set; }
     public Owner Owner { get; set; }
     public bool Archived { get; set; }
+
+    /// <summary>Every account an account goal adds up.</summary>
+    public List<int> AccountIds() =>
+        [.. (AccountId is { } first ? [first] : Array.Empty<int>()),
+         .. (MoreAccountIds ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => int.TryParse(x, out var id) ? id : 0).Where(id => id > 0 && id != AccountId)];
+
+    public void SetAccountIds(IEnumerable<int> ids)
+    {
+        var list = ids.Distinct().ToList();
+        AccountId = list.Count > 0 ? list[0] : null;
+        MoreAccountIds = list.Count > 1 ? string.Join(",", list.Skip(1)) : null;
+    }
 }
 
 public enum PlanKind { Tfsa, Rrsp }

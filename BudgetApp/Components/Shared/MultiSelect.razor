@@ -1,0 +1,72 @@
+@typeparam TKey where TKey : notnull
+@* A dropdown where you tick as many options as you like (e.g. accounts), optionally grouped (Chequing / Savings / VISA…).
+   The button shows what's ticked; "Select all" / "Clear" at the top, and "all" / "none" per group. *@
+
+<div class="multi-select @Class">
+    @if (Label is not null) { <span class="multi-select-label">@Label</span> }
+    <button type="button" class="form-select multi-select-button @(Small ? "form-select-sm" : "")" aria-haspopup="true" aria-expanded="@(_open ? "true" : "false")"
+            aria-label="@(Label ?? AriaLabel)" disabled="@(Options.Count == 0)" @onclick="() => _open = !_open">@Summary()</button>
+    @if (_open)
+    {
+        <div class="multi-select-backdrop" @onclick="() => _open = false"></div>
+        <div class="multi-select-menu" role="group" aria-label="@(Label ?? AriaLabel)">
+            <div class="multi-select-actions">
+                <button type="button" class="btn btn-link btn-sm px-0" @onclick="() => Set(Options.Select(o => o.Key), true)">Select all</button>
+                <button type="button" class="btn btn-link btn-sm px-0" @onclick="() => Set(Options.Select(o => o.Key), false)">Clear</button>
+            </div>
+            @foreach (var group in Options.Select(o => o.Group).Distinct())
+            {
+                var keys = Options.Where(o => o.Group == group).Select(o => o.Key).ToList();
+                @if (group is not null && Options.Select(o => o.Group).Distinct().Count() > 1)
+                {
+                    <div class="multi-select-group">
+                        <span>@group</span>
+                        <button type="button" class="btn btn-link btn-sm py-0" @onclick="() => Set(keys, true)">all</button>
+                        <button type="button" class="btn btn-link btn-sm py-0 px-0" @onclick="() => Set(keys, false)">none</button>
+                    </div>
+                }
+                @foreach (var o in Options.Where(o => o.Group == group))
+                {
+                    <label class="multi-select-option">
+                        <input type="checkbox" class="form-check-input" checked="@Selected.Contains(o.Key)" @onchange="e => Set([o.Key], e.Value is true)" /> @o.Name
+                    </label>
+                }
+            }
+            <div class="text-end mt-2"><button type="button" class="btn btn-primary btn-sm" @onclick="() => _open = false">Done</button></div>
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>Each option's key, display name and (optional) group heading, in display order.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<(TKey Key, string Name, string? Group)> Options { get; set; } = [];
+    /// <summary>The ticked keys; changed in place.</summary>
+    [Parameter, EditorRequired] public HashSet<TKey> Selected { get; set; } = [];
+    /// <summary>Called after every tick or untick.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string AriaLabel { get; set; } = "Accounts";
+    /// <summary>What the button says with nothing ticked, e.g. "All accounts" where none means no filter.</summary>
+    [Parameter] public string NoneText { get; set; } = "None";
+    /// <summary>"accounts" in "3 of 5 accounts".</summary>
+    [Parameter] public string Noun { get; set; } = "accounts";
+    [Parameter] public bool Small { get; set; }
+    [Parameter] public string? Class { get; set; }
+
+    bool _open;
+
+    Task Set(IEnumerable<TKey> keys, bool on)
+    {
+        foreach (var k in keys) { if (on) Selected.Add(k); else Selected.Remove(k); }
+        return OnChanged.InvokeAsync();
+    }
+
+    string Summary()
+    {
+        var on = Options.Where(o => Selected.Contains(o.Key)).ToList();
+        return on.Count == 0 ? NoneText
+            : on.Count == Options.Count && Options.Count > 1 ? $"All {Noun} ({on.Count})"
+            : on.Count <= 2 ? string.Join(", ", on.Select(o => o.Name))
+            : $"{on.Count} of {Options.Count} {Noun}";
+    }
+}

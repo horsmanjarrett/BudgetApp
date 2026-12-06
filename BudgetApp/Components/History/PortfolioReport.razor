@@ -13,10 +13,7 @@
         </div>
         @if (_accounts.Count > 1)
         {
-            <select class="form-select form-select-sm w-auto" value="@_account" @onchange="e => SetAccount(e.Value as string)" aria-label="Account">
-                <option value="">All accounts</option>
-                @foreach (var a in _accounts) { <option value="@a">@a</option> }
-            </select>
+            <MultiSelect TKey="string" Options="@(_accounts.Select(a => (a, a, (string?)null)).ToList())" Selected="_picked" OnChanged="Compute" NoneText="All accounts" Small="true" />
         }
     </div>
     @if (Data.Trades.Count == 0)
@@ -46,7 +43,7 @@
     [Parameter, EditorRequired] public HistoryData Data { get; set; } = default!;
 
     List<string> _accounts = [];
-    string _account = "";
+    readonly HashSet<string> _picked = []; // none ticked = every account
     bool _loading = true;
     readonly Dictionary<string, Dictionary<(int Year, int Month), decimal>> _closes = [];
     List<string> _missing = [];
@@ -65,15 +62,9 @@
         Compute();
     }
 
-    void SetAccount(string? a)
-    {
-        _account = a ?? "";
-        Compute();
-    }
-
     void Compute()
     {
-        var trades = Data.Trades.Where(t => _account == "" || t.Account == _account).ToList();
+        var trades = Data.Trades.Where(t => _picked.Count == 0 || (t.Account is { } acct && _picked.Contains(acct))).ToList();
         if (trades.Count == 0) { (_points, _series) = ([], []); return; }
         var first = trades.Min(t => t.TradeDate);
         var dates = new List<DateOnly>();

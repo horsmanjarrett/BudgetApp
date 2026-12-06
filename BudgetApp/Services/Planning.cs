@@ -30,9 +30,10 @@ public static class Planning
         decimal saved, last90;
         switch (g.Source)
         {
-            case GoalSource.Account when g.AccountId is { } id && accounts.TryGetValue(id, out var acct):
-                saved = Reporting.BalanceOn(rows, acct, Today);
-                last90 = saved - Reporting.BalanceOn(rows, acct, lately);
+            case GoalSource.Account when g.AccountIds().Where(accounts.ContainsKey).Select(id => accounts[id]).ToList() is { Count: > 0 } accts:
+                // Several accounts add up (e.g. savings plus a TFSA).
+                saved = accts.Sum(a => Reporting.BalanceOn(rows, a, Today));
+                last90 = saved - accts.Sum(a => Reporting.BalanceOn(rows, a, lately));
                 break;
             case GoalSource.Category when g.CategoryId is { } cat:
                 saved = g.ManualAmount + MovedIn(rows, cat, accounts, g.StartDate, Today);

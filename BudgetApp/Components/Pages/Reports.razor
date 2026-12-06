@@ -220,8 +220,11 @@ else
         _budgets = await db.CategoryBudgets.AsNoTracking().Include(b => b.Category).ToListAsync();
 
         _filter = new ReportFilter(new PeriodCalendar(await PaySchedule.LoadAsync(db)), await db.Transactions.MinAsync(t => (DateOnly?)t.Date) ?? Today);
-        // Start with the main chequing account plus the credit cards (card purchases are spending); tick others to add them.
-        _filter.Accounts.UnionWith(_accounts.Take(1).Concat(_accounts.Where(a => a.Role == AccountRole.CreditCard)).Select(a => a.Id));
+        // Start with every chequing account (pay can land in any of them), the credit cards (card purchases are spending)
+        // and cash spending; tick others to add them.
+        var chequing = _accounts.Where(a => a.Role == AccountRole.Chequing).ToList();
+        _filter.Accounts.UnionWith((chequing.Count > 0 ? chequing : _accounts.Take(1))
+            .Concat(_accounts.Where(a => a.Role is AccountRole.CreditCard or AccountRole.Cash)).Select(a => a.Id));
         // Transfers between your own accounts are neither income nor spending, so they start unchecked.
         _filter.Categories.UnionWith(_cats.Where(c => c.Kind != CategoryKind.Transfer).Select(c => c.Id).Append(0));
         if (_cats.FirstOrDefault(c => c.Role == CategoryRole.Utilities) is { } utilities) _track.Add(utilities.Id);

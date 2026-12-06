@@ -88,6 +88,7 @@ foreach (var factory in new[] { dbs.Real, dbs.Demo })
     await Seed.EnsureSeededAsync(db);
     await CategoryColors.FillMissingAsync(db);
     await AccountRoles.TidyExistingNamesAsync(db);
+    await Reimbursements.UnfilePayAsync(db); // paycheques once filed as paybacks count as income again
 }
 await using (var demo = await dbs.Demo.CreateDbContextAsync())
     if (!await demo.Transactions.AnyAsync()) await DemoData.ResetAsync(demo);

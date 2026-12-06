@@ -72,6 +72,11 @@ public static class AccountRoles
     };
 
     /// <summary>Accounts whose balance is cash on hand (charted as "in the account").</summary>
+    /// <summary>Accounts as multi-select options, grouped (Chequing, Savings, VISA, Cash, Other) and sorted by name in each group.</summary>
+    public static IReadOnlyList<(int Key, string Name, string? Group)> Options(IEnumerable<Account> accounts) =>
+        accounts.OrderBy(a => Array.IndexOf(Groups, Group(a.Role))).ThenBy(a => a.Name)
+            .Select(a => (a.Id, a.Name, (string?)Group(a.Role))).ToList();
+
     public static bool IsCash(AccountRole r) => r is AccountRole.Chequing or AccountRole.Other;
 
     /// <summary>Accounts that hold savings; transfers within them aren't new savings.</summary>
