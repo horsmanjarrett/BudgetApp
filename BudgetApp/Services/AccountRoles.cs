@@ -59,14 +59,15 @@ public static class AccountRoles
     public static string? Digits(string name) => Regex.Match(name, @"(\d{3,})\D*$") is { Success: true } m ? m.Groups[1].Value : null;
 
     /// <summary>How accounts are grouped in filters, in display order.</summary>
-    public static readonly string[] Groups = ["Chequing", "Savings", "VISA", "Other"];
+    public static readonly string[] Groups = ["Chequing", "Savings", "VISA", "Cash", "Other"];
 
-    /// <summary>Chequing, Savings (incl. TFSA/RRSP), VISA (credit cards), or Other (mortgage and the rest).</summary>
+    /// <summary>Chequing, Savings (incl. TFSA/RRSP), VISA (credit cards), Cash, or Other (mortgage and the rest).</summary>
     public static string Group(AccountRole r) => r switch
     {
         AccountRole.Chequing => "Chequing",
         AccountRole.Savings or AccountRole.Investment => "Savings",
         AccountRole.CreditCard => "VISA",
+        AccountRole.Cash => "Cash",
         _ => "Other",
     };
 
@@ -87,6 +88,7 @@ public static class AccountRoles
     {
         AccountRole.CreditCard => "Credit card (VISA)",
         AccountRole.Investment => "TFSA / RRSP / investment",
+        AccountRole.Cash => "Cash (spending only, no balance)",
         _ => r.ToString(),
     };
 }

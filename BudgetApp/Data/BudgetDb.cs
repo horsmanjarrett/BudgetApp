@@ -50,6 +50,7 @@ public class BudgetDb(DbContextOptions<BudgetDb> options) : DbContext(options)
             t.HasIndex(x => x.MerchantKey);
             t.HasIndex(x => x.Date);
             t.HasIndex(x => x.TransferPairId);
+            t.HasIndex(x => x.CashForId);
             t.HasOne(x => x.Category).WithMany().OnDelete(DeleteBehavior.SetNull);
             t.HasMany(x => x.Splits).WithOne(s => s.Transaction).OnDelete(DeleteBehavior.Cascade);
             t.HasMany(x => x.Attachments).WithOne(a => a.Transaction).OnDelete(DeleteBehavior.Cascade);

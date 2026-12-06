@@ -1,0 +1,123 @@
+@inject IDbContextFactory<BudgetDb> DbFactory
+@* Adds cash spending: on its own (For is null), or as the cash part of a card or bank purchase (e.g. $60 on debit + $40 cash).
+   Reports and budgets count it as spent; the Cash account stays at $0, so bank balances don't change (see CashService). *@
+
+<div class="fw-semibold mb-1">@(For is null ? "Add cash spending" : $"Cash paid at {Shop} as well")</div>
+<p class="small text-muted mb-2">
+    @if (For is null)
+    {
+        <span>For something paid in cash, which no statement shows. It counts as spending in reports and budgets, without changing any account's balance.</span>
+    }
+    else
+    {
+        <span>For a purchase paid partly by card or debit and partly in cash: adds the cash part as spending too (same date and merchant), without changing any account's balance.</span>
+    }
+</p>
+
+@if (_parts.Count > 0)
+{
+    <ul class="list-unstyled small mb-2">
+        @foreach (var p in _parts)
+        {
+            <li @key="p.Id" class="d-flex gap-2 align-items-center">
+                <span class="num">@Fmt.Money(-p.Amount)</span> cash · @(p.Category?.Name ?? "Uncategorized")
+                <button class="btn btn-sm btn-link text-danger py-0" @onclick="() => Remove(p.Id)">Remove</button>
+            </li>
+        }
+    </ul>
+}
+
+<div class="d-flex flex-wrap gap-2 align-items-end">
+    @if (For is null)
+    {
+        <div><label class="form-label small mb-0">Date</label><input type="date" class="form-control form-control-sm" @bind="_date" /></div>
+        <div class="flex-grow-1" style="min-width:12rem"><label class="form-label small mb-0">What for</label>
+            <input class="form-control form-control-sm" placeholder="e.g. Farmers market" maxlength="200" @bind="_description" /></div>
+    }
+    <div><label class="form-label small mb-0">Cash amount</label>
+        <div class="input-group input-group-sm" style="width:9rem"><span class="input-group-text">$</span>
+            <AmountBox @bind-Value="_amount" Class="form-control text-end" Label="Cash amount" /></div></div>
+    <div><label class="form-label small mb-0">Category</label>
+        <select class="form-select form-select-sm" @bind="_categoryId">
+            <option value="0">— Uncategorized —</option>
+            @foreach (var c in Categories) { <option value="@c.Id">@c.Name</option> }
+        </select></div>
+    @if (For is null)
+    {
+        <div><label class="form-label small mb-0">Whose</label>
+            <select class="form-select form-select-sm" @bind="_owner">
+                <option value="">@People.Name(Owner.Joint)</option>
+                @foreach (var (o, n) in People.All.Where(p => p.Owner != Owner.Joint)) { <option value="@o">@n</option> }
+            </select></div>
+    }
+    <button class="btn btn-sm btn-primary" disabled="@(_busy || _amount is not > 0)" @onclick="Add">Add cash</button>
+    <button class="btn btn-sm btn-outline-secondary" @onclick="OnCancel">@(_parts.Count > 0 || _added ? "Done" : "Cancel")</button>
+</div>
+@if (_error is not null) { <div class="text-danger small mt-2">@_error</div> }
+
+@code {
+    /// <summary>The card or bank purchase this is the cash part of; null for cash spending on its own.</summary>
+    [Parameter] public Transaction? For { get; set; }
+    [Parameter, EditorRequired] public List<Category> Categories { get; set; } = [];
+    [Parameter] public People People { get; set; } = People.Default;
+    /// <summary>Called after adding or removing cash, with a message to show.</summary>
+    [Parameter] public EventCallback<string> OnDone { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    DateOnly _date = Today;
+    string _description = "";
+    decimal? _amount;
+    int _categoryId;
+    string _owner = "";
+    bool _busy, _added;
+    string? _error;
+    List<Transaction> _parts = [];
+    int? _forId = -1;
+
+    string Shop => For is { } t && t.MerchantKey.Length > 0 ? t.MerchantKey : "this shop";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (For?.Id == _forId) return;
+        _forId = For?.Id;
+        _categoryId = For?.CategoryId ?? For?.Splits.FirstOrDefault()?.CategoryId ?? 0;
+        await LoadParts();
+    }
+
+    async Task LoadParts()
+    {
+        if (For is null) { _parts = []; return; }
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _parts = (await CashService.PartsForAsync(db, [For.Id])).GetValueOrDefault(For.Id) ?? [];
+    }
+
+    async Task Add()
+    {
+        if (_amount is not > 0) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var cash = For is { } t
+                ? new CashService.NewCash(t.Date, t.Description, _amount.Value, _categoryId == 0 ? null : _categoryId, t.Owner, t.Id)
+                : new CashService.NewCash(_date, _description, _amount.Value, _categoryId == 0 ? null : _categoryId,
+                    Enum.TryParse<Owner>(_owner, out var o) ? o : null);
+            await CashService.AddAsync(db, cash);
+            var message = $"Added {Fmt.Money(_amount.Value)} cash spending" + (For is null ? $" on {_date:MMM d}." : $" at {Shop}.");
+            (_amount, _description, _added) = (null, "", true);
+            await LoadParts();
+            await OnDone.InvokeAsync(message);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    async Task Remove(int id)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        await CashService.DeleteAsync(db, id);
+        await LoadParts();
+        await OnDone.InvokeAsync("Removed the cash part.");
+    }
+}

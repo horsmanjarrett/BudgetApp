@@ -14,6 +14,14 @@
     </div>
     <div class="form-text">At least @PasswordHasher.MinLength characters. Changing it signs you out everywhere, including here.</div>
     @if (_error is not null) { <div class="small text-danger mt-1">@_error</div> }
+
+    <h3 class="h6 mt-3 mb-1">Transactions</h3>
+    <label class="form-check">
+        <input type="checkbox" class="form-check-input" checked="@_allFromMerchant" @onchange="SaveAllFromMerchant" />
+        Changing a category also changes that merchant's other transactions
+    </label>
+    <div class="form-text">The starting choice for the <b>all</b> box beside each category on Transactions; untick that box for a one-off.
+        @if (_prefSaved) { <span class="text-success">Saved ✓</span> }</div>
 </div></div>
 
 @code {
@@ -21,7 +29,7 @@
 
     string _userName = "";
     int _userId;
-    bool _demo;
+    bool _demo, _allFromMerchant = true, _prefSaved;
     string? _current, _new, _new2, _error;
 
     protected override async Task OnInitializedAsync()
@@ -31,6 +39,16 @@
         _userName = user.Identity?.Name ?? "";
         _demo = user.HasClaim(DataMode.Claim, DataMode.Demo);
         int.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out _userId);
+        await using var db = await Dbs.Real.CreateDbContextAsync();
+        _allFromMerchant = await db.AppUsers.Where(u => u.Id == _userId).Select(u => (bool?)u.CategoryAllFromMerchant).FirstOrDefaultAsync() ?? true;
+    }
+
+    async Task SaveAllFromMerchant(ChangeEventArgs e)
+    {
+        _allFromMerchant = e.Value is true;
+        await using var db = await Dbs.Real.CreateDbContextAsync();
+        await db.AppUsers.Where(u => u.Id == _userId).ExecuteUpdateAsync(s => s.SetProperty(u => u.CategoryAllFromMerchant, _allFromMerchant));
+        _prefSaved = true;
     }
 
     async Task Change()

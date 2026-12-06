@@ -45,7 +45,7 @@ VISA **statements** work too: open the card's Statements in Online Banking, save
 
 Each description is reduced to a merchant key (`WAL-MART #3045 SAULT STE MARIE ON` → `WAL MART`). New transactions take the category you've most often used for that merchant; your confirmed choices weigh 3× more than automatic guesses. If a merchant is split across categories (Walmart → Groceries / Kids), the transaction is flagged **needs review**. Keyword rules are only a fallback for merchants with no history.
 
-On **Transactions**, changing a category confirms it and offers to apply it to other unconfirmed transactions from that merchant. Choose "just this one" for one-off cases.
+On **Transactions**, changing a category confirms it. With the **all** box beside the category ticked, every other transaction from that merchant changes too (with **Undo the others**); untick it for a one-off. Whether it starts ticked is set under **Settings → Your account**. The filters stay at the top of the window while you scroll.
 
 ## Category colours
 
@@ -74,9 +74,13 @@ The **History** page (under Spending) has twelve reports for tracking change ove
 
 ## Reimbursements (expenses a business pays back)
 
-On **Reimbursements**, add each business that pays you back (an employer, a client) with text its payments contain on your statement, e.g. `ACME CORP EXP`. Then mark what they cover: a whole category (the **Paid back by** column on **Categories**, e.g. "Work expenses"), or single transactions (the small **Paid back?** box under the category on **Transactions**). A transaction in a covered category can be set to **Not paid back (personal)**.
+On **Reimbursements**, add each business that pays you back (an employer, a client) with text its payments contain on your statement, e.g. `ACME CORP EXP`. Then mark the categories they cover (the **Paid back by** column on **Categories**, e.g. "Work expenses"). On **Transactions**, a small **Paid back?** box appears under the category only for transactions in a covered category, so one can be set to **Not paid back (personal)**.
 
 When their payment comes in (checked after every import, or with **Check for payments**), it's filed against what they owe, oldest first, in the same categories (split when it covers more than one). So the spending pushes those budgets up and the payment brings them back down; paybacks aren't counted as income. Anything paid beyond what's owed goes to their category. The page shows what each business still owes and for which expenses, and the Dashboard shows **Owed to you** while anything is outstanding. You can also mark any money in as **Payback from …** by hand.
+
+## Cash spending
+
+No statement shows what you pay in cash, so add it on **Transactions**: **+ Cash spending** for something paid only in cash, or **Cash** on a card or debit purchase you paid partly in cash (e.g. $60 on debit plus $40 cash at the same shop). Cash spending counts in reports and budgets like any other spending. It's kept on a **Cash** account with a matching "Cash" money in (a transfer, not income), so that account stays at $0 and no bank balance changes. **Remove** takes out both.
 
 ## Splitting a transaction
 

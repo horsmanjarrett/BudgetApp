@@ -81,7 +81,7 @@
         _people = await People.LoadAsync(db);
         _cats = await db.Categories.AsNoTracking().OrderBy(c => c.Kind).ThenBy(c => c.Name).ToListAsync();
         _counts = await db.Transactions.GroupBy(t => t.AccountId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count);
-        _lastImport = await db.Transactions.Where(t => !t.AddedFromTransfer).GroupBy(t => t.AccountId)
+        _lastImport = await db.Transactions.Where(t => !t.AddedFromTransfer && t.CashPairId == null).GroupBy(t => t.AccountId)
             .Select(g => new { g.Key, Last = g.Max(t => t.ImportedAt) }).ToDictionaryAsync(x => x.Key, x => x.Last);
     }
 

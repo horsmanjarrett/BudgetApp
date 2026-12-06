@@ -104,6 +104,13 @@ public class Transaction
     /// downloading it. Replaced by the bank's own record when this account's statement is imported.
     /// </summary>
     public bool AddedFromTransfer { get; set; }
+    /// <summary>
+    /// Cash spending, kept on the Cash account: the cash expense and the "Cash" money in that matches it point at each
+    /// other, so reports count the spending but the Cash account (and every bank balance) stays the same. See CashService.
+    /// </summary>
+    public int? CashPairId { get; set; }
+    /// <summary>On a cash expense (and its match): the card or bank transaction it's the cash part of, e.g. $40 cash at the same shop.</summary>
+    public int? CashForId { get; set; }
 }
 
 /// <summary>A business that pays you back for expenses, such as an employer or a client.</summary>
@@ -328,6 +335,8 @@ public class AppUser
     public DateTime? LockedUntil { get; set; }
     /// <summary>Changes whenever the password does, which signs out every browser that signed in with the old one.</summary>
     [MaxLength(64)] public string SecurityStamp { get; set; } = Guid.NewGuid().ToString("N");
+    /// <summary>On Transactions, whether changing a category also changes that merchant's other transactions until you untick it.</summary>
+    public bool CategoryAllFromMerchant { get; set; } = true;
     public List<ApiToken> Tokens { get; set; } = [];
 }
 

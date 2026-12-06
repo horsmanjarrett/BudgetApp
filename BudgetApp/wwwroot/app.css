@@ -61,6 +61,10 @@ h1:focus {
 /* ---- Budget app ---- */
 .num { font-variant-numeric: tabular-nums; }
 .filters { display: flex; flex-wrap: wrap; gap: .75rem; align-items: flex-end; margin-bottom: 1rem; }
+/* Transactions: filters stay in view while the list scrolls (below the sticky top bar on wider screens). */
+.sticky-filters { position: sticky; top: 0; z-index: 2; background: var(--page-bg); padding: .5rem 0 .6rem; margin-bottom: .75rem; border-bottom: 1px solid var(--line); }
+.sticky-filters .filters { margin-bottom: .5rem; }
+@media (min-width: 641px) { .sticky-filters { top: 3.5rem; } } /* the top bar's height, border included */
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .75rem; margin-bottom: 1rem; }
 .tile { background: var(--surface); border: 1px solid var(--line); border-radius: .5rem; padding: .75rem 1rem; }
 .tile .label { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }

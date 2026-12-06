@@ -112,6 +112,9 @@ namespace BudgetApp.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("CategoryAllFromMerchant")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
@@ -713,6 +716,12 @@ namespace BudgetApp.Migrations
                         .HasPrecision(18, 4)
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("CashForId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("CashPairId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int?>("CategoryId")
                         .HasColumnType("INTEGER");
 
@@ -767,6 +776,8 @@ namespace BudgetApp.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AccountId");
+
+                    b.HasIndex("CashForId");
 
                     b.HasIndex("CategoryId");
 

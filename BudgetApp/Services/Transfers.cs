@@ -54,7 +54,8 @@ public static class Transfers
         var transfersCategory = await db.Categories.Where(c => c.Role == CategoryRole.Transfers).Select(c => (int?)c.Id).FirstOrDefaultAsync();
         var added = new List<(Transaction Source, Transaction Copy)>();
 
-        foreach (var t in transactions.Where(t => !t.AddedFromTransfer && t.Amount != 0).OrderBy(t => t.Date).ThenBy(t => t.Id).ToList())
+        // Cash spending never moves money between accounts, whatever its description says.
+        foreach (var t in transactions.Where(t => !t.AddedFromTransfer && t.Amount != 0 && t.CashPairId == null).OrderBy(t => t.Date).ThenBy(t => t.Id).ToList())
         {
             if (t.TransferPairId is not null) continue; // paired earlier in this loop
             if (categorizer.TransferAccount(t.AccountId, t.Description) is not { } otherId || !accounts.TryGetValue(otherId, out var other)) continue;

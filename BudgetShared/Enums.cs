@@ -4,7 +4,7 @@ namespace BudgetApp.Contracts;
 public enum CategoryKind { Expense, Income, Transfer, Savings }
 
 /// <summary>What an account is. Decides how money moved into it from chequing is counted, and which balances are charted.</summary>
-public enum AccountRole { Chequing, Savings, Investment, CreditCard, Mortgage, Other }
+public enum AccountRole { Chequing, Savings, Investment, CreditCard, Mortgage, Other, Cash }
 
 /// <summary>Who an account or transaction belongs to. Names for A and B are set on the Settings page.</summary>
 public enum Owner { Joint, PersonA, PersonB }

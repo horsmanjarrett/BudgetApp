@@ -330,7 +330,7 @@ else
             + "Each bar is a month; hover one for its breakdown. Pick Annually or a custom range above for a longer view.";
     }
 
-    /// <summary>Spending in chequing or on a card that matches the category and person filters.</summary>
+    /// <summary>Spending in chequing, on a card or in cash that matches the category and person filters.</summary>
     bool OneOffCandidate(TxRow r) => _filter!.Categories.Contains(r.CategoryId ?? 0) && _filter.Owners.Contains(r.Owner)
-        && _accountById.TryGetValue(r.AccountId, out var a) && (AccountRoles.IsCash(a.Role) || a.Role == AccountRole.CreditCard);
+        && _accountById.TryGetValue(r.AccountId, out var a) && (AccountRoles.IsCash(a.Role) || a.Role is AccountRole.CreditCard or AccountRole.Cash);
 }

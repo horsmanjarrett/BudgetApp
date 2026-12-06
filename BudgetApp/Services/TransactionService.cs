@@ -29,16 +29,16 @@ public class SplitLine
 public class TransactionService(IDbContextFactory<BudgetDb> factory)
 {
     /// <summary>
-    /// Sets a transaction's category (confirmed) and gives every other transaction from the same merchant the same
-    /// category, so one choice fixes them all and future imports follow it. Split transactions keep their parts.
-    /// Clearing a category only affects this one. Returns what changed so it can be undone.
+    /// Sets a transaction's category (confirmed). With <paramref name="allFromMerchant"/>, also gives every other
+    /// transaction from the same merchant the same category, so one choice fixes them all and future imports follow it.
+    /// Split transactions keep their parts. Clearing a category only affects this one. Returns what changed so it can be undone.
     /// </summary>
-    public async Task<CategoryChange> SetCategoryAsync(int id, int? categoryId)
+    public async Task<CategoryChange> SetCategoryAsync(int id, int? categoryId, bool allFromMerchant = true)
     {
         await using var db = await factory.CreateDbContextAsync();
         var t = await db.Transactions.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id) ?? throw new InvalidOperationException("Transaction not found");
         var merchant = t.MerchantKey;
-        var targets = categoryId is null || merchant.Length == 0
+        var targets = categoryId is null || merchant.Length == 0 || !allFromMerchant
             ? db.Transactions.Where(x => x.Id == id)
             : db.Transactions.Where(x => x.Id == id || (x.MerchantKey == merchant && !x.Splits.Any()));
         var before = await targets.Select(x => new PreviousCategory(x.Id, x.CategoryId, x.CategorySource, x.NeedsReview)).ToListAsync();
@@ -83,7 +83,7 @@ public class TransactionService(IDbContextFactory<BudgetDb> factory)
         await using var db = await factory.CreateDbContextAsync();
         var categorizer = await Categorizer.LoadAsync(db, confirmedOnly: true);
         var changed = 0;
-        foreach (var t in await db.Transactions.Where(t => t.CategorySource != CategorySource.Manual && !t.AddedFromTransfer).ToListAsync())
+        foreach (var t in await db.Transactions.Where(t => t.CategorySource != CategorySource.Manual && !t.AddedFromTransfer && t.CashPairId == null).ToListAsync())
         {
             var before = (t.CategoryId, t.NeedsReview);
             categorizer.Apply(t);
@@ -99,7 +99,7 @@ public class TransactionService(IDbContextFactory<BudgetDb> factory)
         if (MatchPattern.Parse(pattern) is not { } p) return [];
         await using var db = await factory.CreateDbContextAsync();
         // Patterns can be regular expressions, which the database can't run: check them here.
-        var all = await db.Transactions.Where(t => !t.AddedFromTransfer)
+        var all = await db.Transactions.Where(t => !t.AddedFromTransfer && !(t.CashPairId != null && t.Amount > 0))
             .Select(t => new PatternMatch(t.Id, t.Date, t.Description, t.MerchantKey, t.Amount, t.CategoryId, t.Splits.Any())).ToListAsync();
         return all.Where(t => p.IsMatch(t.Description, t.MerchantKey)).OrderByDescending(t => t.Date).ThenByDescending(t => t.Id).ToList();
     }
@@ -155,7 +155,7 @@ public class TransactionService(IDbContextFactory<BudgetDb> factory)
     {
         await using var db = await factory.CreateDbContextAsync();
         var categorizer = await Categorizer.LoadAsync(db);
-        var unpaired = await db.Transactions.Where(t => t.TransferPairId == null && !t.AddedFromTransfer).ToListAsync();
+        var unpaired = await db.Transactions.Where(t => t.TransferPairId == null && !t.AddedFromTransfer && t.CashPairId == null).ToListAsync();
         return await Transfers.PairAsync(db, unpaired, categorizer);
     }
 
