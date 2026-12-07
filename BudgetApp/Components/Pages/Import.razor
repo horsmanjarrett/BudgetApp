@@ -10,14 +10,15 @@
         <li><span>Sign in to RBC Online Banking and open <b>Download Transactions</b> (under Account Services; menu names can vary).</span></li>
         <li><span>Choose <b>Comma Separated Values (.csv)</b> or a <b>Quicken / Money (.qfx / .ofx)</b> format, then the account(s) and date range.</span></li>
         <li><span>For a VISA card you can also use its <b>statements</b>: open the card's Statements in Online Banking and save each one as a PDF.</span></li>
+        <li><span>For stocks, export your <b>account activity</b> from RBC Direct Investing (or another broker) as CSV or Excel; its buys and sells go to Stocks.</span></li>
         <li><span>Drop the downloaded files below, or click to pick them. You can add several at once.</span></li>
     </ol>
     <div class="import-grid">
         <label class="drop-zone @(_busy ? "busy" : "")">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></svg>
             <span class="title">@(_busy ? "Importing…" : "Drop statement files here, or click to choose")</span>
-            <span class="hint">CSV, QFX / OFX, or VISA statement PDF</span>
-            <InputFile OnChange="OnFiles" multiple accept=".csv,.ofx,.qfx,.pdf" disabled="@_busy" aria-label="Statement files" />
+            <span class="hint">CSV, QFX / OFX, VISA statement PDF, or stock activity (CSV / Excel)</span>
+            <InputFile OnChange="OnFiles" multiple accept=".csv,.ofx,.qfx,.pdf,.xlsx" disabled="@_busy" aria-label="Statement files" />
         </label>
         <div class="side">
             <label class="form-label" for="fallback-account">Account name</label>
@@ -30,6 +31,11 @@
         New transactions are categorized from how you've categorized the same merchant before; ones it isn't sure about are flagged for review.
     </p>
 </div></div>
+
+@foreach (var f in _tradeFiles)
+{
+    <TradeImporter @key="f" Title="@($"Stock activity: {f.Name}")" InitialFile="f" ShowStocksLink="true" />
+}
 
 @if (_result is { } r)
 {
@@ -51,10 +57,12 @@
     string _fallbackAccount = "Imported";
     bool _busy;
     ImportResult? _result;
+    /// <summary>Broker activity exports dropped here; each gets its own trade preview.</summary>
+    List<(string Name, byte[] Data)> _tradeFiles = [];
 
     async Task OnFiles(InputFileChangeEventArgs e)
     {
-        _busy = true; _result = null;
+        _busy = true; _result = null; _tradeFiles = [];
         try
         {
             var files = new List<(string, byte[])>();
@@ -64,7 +72,11 @@
                 await f.OpenReadStream(maxAllowedSize: 20 * 1024 * 1024).CopyToAsync(ms);
                 files.Add((f.Name, ms.ToArray()));
             }
-            _result = await Importer.ImportAsync(files, string.IsNullOrWhiteSpace(_fallbackAccount) ? "Imported" : _fallbackAccount.Trim());
+            // Stock activity exports are trades, not bank transactions: preview them separately.
+            _tradeFiles = files.Where(f => TradeImport.LooksLikeTrades(f.Item1, f.Item2)).ToList();
+            var statements = files.Except(_tradeFiles).ToList();
+            if (statements.Count > 0)
+                _result = await Importer.ImportAsync(statements, string.IsNullOrWhiteSpace(_fallbackAccount) ? "Imported" : _fallbackAccount.Trim());
         }
         catch (Exception ex)
         {

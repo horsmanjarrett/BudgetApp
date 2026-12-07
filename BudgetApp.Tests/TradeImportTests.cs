@@ -107,4 +107,43 @@ public class TradeImportTests
     [Fact]
     public void Explains_a_file_that_is_not_a_trade_export() =>
         Assert.Throws<FormatException>(() => Csv("Name,Email\nSam,sam@example.com\n"));
+
+    // RBC Direct Investing's activity export: title lines 1–7 (export date, account, trades this month, number of activities),
+    // the columns on line 9 and the activity from line 10.
+    const string ActivityExport = """
+        Activity Export as of Dec 7 2026 9:41 AM
+        ,
+        Account: TFSA 12345678
+        ,
+        Trades this month: 2
+        ,
+        Number of activities: 4
+        ,
+        Date,Activity,Symbol,Symbol Description,Quantity,Price,Settlement Date,Account,Value,Currency,Description
+        2026-12-03,Sell,AAPL,APPLE INC,-5,200.00,2026-12-04,,990.05,USD,SOLD 5 AAPL
+        2026-12-01,Buy,RY,ROYAL BANK OF CANADA,10,150.25,2026-12-02,,-1512.45,CAD,BOUGHT 10 RY
+        2026-11-28,Dividends,RY,ROYAL BANK OF CANADA,,,2026-11-28,,15.20,CAD,CASH DIV ON 10 SHS
+        2026-11-20,Deposits,,,,,2026-11-20,,500.00,CAD,CONTRIBUTION
+        """;
+
+    [Fact]
+    public void Reads_an_rbc_direct_investing_activity_export()
+    {
+        var f = Csv(ActivityExport);
+        Assert.Equal(
+            [
+                new ParsedTrade(new(2026, 12, 3), "AAPL", TradeSide.Sell, 5, 200, 9.95m, "USD", "TFSA ••5678", "APPLE INC"),
+                new ParsedTrade(new(2026, 12, 1), "RY.TO", TradeSide.Buy, 10, 150.25m, 9.95m, "CAD", "TFSA ••5678", "ROYAL BANK OF CANADA"),
+            ],
+            f.Trades);
+        Assert.Equal(new Dictionary<string, int> { ["Dividends"] = 1, ["Deposits"] = 1 }, f.Skipped);
+    }
+
+    [Fact]
+    public void Tells_a_stock_activity_export_from_a_bank_statement()
+    {
+        Assert.True(TradeImport.LooksLikeTrades("activity.csv", Encoding.UTF8.GetBytes(ActivityExport)));
+        Assert.False(TradeImport.LooksLikeTrades("chequing.csv", Encoding.UTF8.GetBytes(
+            "Account Type,Account Number,Transaction Date,Cheque Number,Description 1,Description 2,CAD$,USD$\nChequing,123,1/5/2026,,COSTCO,,-50.00,\n")));
+    }
 }

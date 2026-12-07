@@ -26,12 +26,31 @@ public static class TradeImport
         return Parse(rows, yahooSymbols);
     }
 
+    /// <summary>
+    /// True for a broker's activity export (a symbol, a quantity and a buy/sell column), as opposed to a bank statement,
+    /// so the Import page can send it to the trade importer.
+    /// </summary>
+    public static bool LooksLikeTrades(string fileName, byte[] data)
+    {
+        var ext = Path.GetExtension(fileName).ToLowerInvariant();
+        if (ext is not (".csv" or ".xlsx")) return false;
+        try
+        {
+            var rows = IsXlsx(data) ? XlsxRows(data) : StatementParser.CsvRows(Encoding.UTF8.GetString(data).TrimStart('﻿'));
+            return rows.Take(40).Any(r => Columns.Find(r) is { Date: >= 0, Symbol: >= 0, Quantity: >= 0, Actions.Length: > 0 });
+        }
+        catch (Exception) { return false; }
+    }
+
     public static TradeFile Parse(List<List<string>> rows, bool yahooSymbols = true)
     {
         var headerAt = rows.FindIndex(r => Columns.Find(r) is { Date: >= 0 } c && (c.Symbol >= 0 || c.Description >= 0) && (c.Quantity >= 0 || c.Description >= 0));
         if (headerAt < 0)
             throw new FormatException("Couldn't find the trade columns (a date, a symbol and a quantity). Export your account's activity or transaction history as CSV or Excel.");
         var c = Columns.Find(rows[headerAt])!;
+        // Title lines above the columns (e.g. RBC Direct Investing's "Account: TFSA 12345678" on line 3) name the account
+        // for rows that don't say.
+        var fileAccount = rows.Take(headerAt).Select(AccountLine).FirstOrDefault(a => a is not null);
 
         var trades = new List<ParsedTrade>();
         var skipped = new Dictionary<string, int>();
@@ -67,16 +86,44 @@ public static class TradeImport
             }
 
             var currency = Currency(Col(c.Currency));
-            var fees = Math.Abs(StatementParser.ParseAmount(Col(c.Commission)) ?? (gross is { } g && net is { } n ? Math.Abs(Math.Abs(n) - Math.Abs(g)) : 0));
             var price = Math.Abs(StatementParser.ParseAmount(Col(c.Price)) ?? 0);
+            var fees = Math.Abs(StatementParser.ParseAmount(Col(c.Commission)) ?? (gross is { } g && net is { } n ? Math.Abs(Math.Abs(n) - Math.Abs(g))
+                : net is { } v && price > 0 ? FeesFromValue(side.Value, quantity, price, v) : 0));
             if (price == 0 && (gross ?? net) is { } total)
                 price = Math.Round((Math.Abs(total) - (gross is null ? (side == TradeSide.Buy ? fees : -fees) : 0)) / quantity, 4);
             if (price <= 0) { skipped["No price"] = skipped.GetValueOrDefault("No price") + 1; continue; }
 
+            var name = Col(c.SymbolName);
             trades.Add(new ParsedTrade(date, yahooSymbols ? YahooSymbol(symbol, currency) : symbol, side.Value, quantity, price, fees, currency,
-                Col(c.Account) is { Length: > 0 } a ? Account(a) : null, description.Length > 0 ? description : action));
+                Col(c.Account) is { Length: > 0 } a ? Account(a) : fileAccount, name.Length > 0 ? name : description.Length > 0 ? description : action));
         }
         return new TradeFile(trades, skipped);
+    }
+
+    /// <summary>
+    /// The commission hidden in a trade's total ("Value"): a buy costs shares × price plus commission, a sell brings in shares × price
+    /// less commission. Anything that doesn't look like a commission (e.g. a total converted to another currency) counts as none.
+    /// </summary>
+    static decimal FeesFromValue(TradeSide side, decimal quantity, decimal price, decimal value)
+    {
+        var shares = quantity * price;
+        var fees = Math.Round(side == TradeSide.Buy ? Math.Abs(value) - shares : shares - Math.Abs(value), 2);
+        return fees >= 0.01m && fees <= Math.Max(50, shares * 0.02m) ? fees : 0;
+    }
+
+    /// <summary>The account named on a title line above the columns, like "Account: TFSA 12345678" or "Account,RRSP - 87654321".</summary>
+    static string? AccountLine(List<string> row)
+    {
+        var cells = row.Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
+        var at = cells.FindIndex(x => x.StartsWith("account", StringComparison.OrdinalIgnoreCase));
+        if (at < 0) return null;
+        var text = Regex.Replace(cells[at], @"^account\s*(name|number|no\.?|#)?\s*[:\-]?\s*", "", RegexOptions.IgnoreCase);
+        if (text.Length == 0 && at + 1 < cells.Count) text = cells[at + 1];
+        if (text.Length == 0) return null;
+        // Keep the account type readable and only the last 4 digits of the number: "TFSA 12345678" → "TFSA ••5678".
+        text = Regex.Replace(text, @"\d{5,}", m => $"••{m.Value[^4..]}");
+        text = Regex.Replace(text, @"\s*[-–]\s*(?=••)", " ").Trim();
+        return text.Length > 50 ? text[..50] : text;
     }
 
     /// <summary>Buys and sells only; dividend reinvestments (DRIP) are buys.</summary>
@@ -116,7 +163,7 @@ public static class TradeImport
         return fresh;
     }
 
-    sealed record Columns(int Date, int[] Actions, int Symbol, int Description, int Quantity, int Price, int Commission, int Gross, int Net, int Currency, int Account)
+    sealed record Columns(int Date, int[] Actions, int Symbol, int SymbolName, int Description, int Quantity, int Price, int Commission, int Gross, int Net, int Currency, int Account)
     {
         public static Columns? Find(List<string> header)
         {
@@ -132,6 +179,7 @@ public static class TradeImport
                         || ((c.x.Contains("action") || c.x.Contains("activity") || c.x.Contains("sub type")) && !c.x.Contains("date")))
                     .Select(c => c.i).ToArray(),
                 First(x => x is "symbol" or "ticker" or "security symbol", x => x.Contains("symbol") && !x.Contains("description")),
+                First(x => x is "symbol description" or "security name" or "security description" or "name"),
                 First(x => x.Contains("description") && !x.Contains("symbol"), x => x.Contains("description")),
                 First(x => x.Contains("quantity") || x is "shares" or "units" or "qty" or "no. of shares"),
                 First(x => x.Contains("price") && !x.Contains("total")),

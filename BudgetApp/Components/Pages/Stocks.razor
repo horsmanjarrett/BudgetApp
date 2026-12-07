@@ -29,56 +29,7 @@
     @if (_error is not null) { <div class="text-danger mt-2">@_error</div> }
 </div></div>
 
-<div class="card mb-3"><div class="card-body">
-    <h2 class="h5">Import trades from your broker</h2>
-    <p class="small text-muted mb-2">
-        In your broker's website, export the account's <b>activity</b> or <b>transaction history</b> as CSV or Excel
-        (RBC Direct Investing, Questrade, Wealthsimple and most others work), then pick the file. Only buys and sells are
-        imported (dividend reinvestments count as buys); you'll see everything before it's saved, and trades already here are skipped.
-    </p>
-    <div class="filters mb-0">
-        <div><label class="form-label">Broker file</label><InputFile OnChange="OnTradeFile" accept=".csv,.xlsx" class="form-control" /></div>
-        <div><label class="form-label">Account, if the file doesn't say</label><input class="form-control" style="width:13rem" placeholder="TFSA, RRSP…" @bind="_importAccount" /></div>
-        <label class="form-check align-self-end mb-0 d-flex align-items-center gap-2" style="height:2.5rem" title="Yahoo needs .TO on Toronto symbols to find prices (RY becomes RY.TO)">
-            <input type="checkbox" class="form-check-input" @bind="_yahooSymbols" @bind:after="ParseImport" /> Add .TO to Canadian symbols for live prices
-        </label>
-    </div>
-    @if (_importError is not null) { <div class="alert alert-danger py-2 mt-2 mb-0">@_importError</div> }
-    @if (_importMessage is not null) { <div class="alert alert-success py-2 mt-2 mb-0">@_importMessage</div> }
-    @if (_preview is { } pv)
-    {
-        var fresh = pv.Count(x => x.IsNew);
-        <p class="mt-3 mb-2">
-            <b>@_importFileName</b>: <b>@fresh new trade@(fresh == 1 ? "" : "s")</b>@(pv.Count > fresh ? $", {pv.Count - fresh} already recorded" : "")@(_skipped.Count > 0 ? $"; skipped {string.Join(", ", _skipped.OrderByDescending(k => k.Value).Select(k => $"{k.Key} ×{k.Value}"))}" : "").
-        </p>
-        @foreach (var w in _importWarnings) { <div class="small text-warning-emphasis mb-1">@w</div> }
-        <Paged Items="pv" Context="shown">
-        <div class="table-responsive"><table class="table table-sm align-middle mb-0">
-            <thead><tr><th>Date</th><th>Symbol</th><th>Side</th><th class="text-end">Shares</th><th class="text-end">Price</th><th class="text-end">Fees</th><th class="text-end">Total</th><th>Account</th><th></th></tr></thead>
-            <tbody>
-            @foreach (var (t, isNew) in shown)
-            {
-                <tr class="@(isNew ? "" : "text-muted")">
-                    <td class="text-nowrap">@t.Date.ToString("yyyy-MM-dd")</td>
-                    <td><b>@t.Symbol</b><div class="small text-muted">@t.Description</div></td>
-                    <td><span class="badge @(t.Side == TradeSide.Buy ? "text-bg-primary" : "text-bg-secondary")">@t.Side</span></td>
-                    <td class="text-end num">@t.Quantity.ToString("0.####")</td>
-                    <td class="text-end num">@Fmt.Money(t.Price)</td>
-                    <td class="text-end num">@Fmt.Money(t.Fees)</td>
-                    <td class="text-end num">@Fmt.Money(t.Quantity * t.Price + (t.Side == TradeSide.Buy ? t.Fees : -t.Fees)) <span class="small text-muted">@t.Currency</span></td>
-                    <td class="small">@(t.Account ?? NullIfBlank(_importAccount) ?? "—")</td>
-                    <td class="small">@(isNew ? "New" : "Already recorded")</td>
-                </tr>
-            }
-            </tbody>
-        </table></div>
-        </Paged>
-        <div class="d-flex gap-2 mt-2">
-            <button class="btn btn-primary" disabled="@(fresh == 0)" @onclick="ImportTrades">Import @fresh trade@(fresh == 1 ? "" : "s")</button>
-            <button class="btn btn-outline-secondary" @onclick="ClearImport">Cancel</button>
-        </div>
-    }
-</div></div>
+<TradeImporter OnImported="AfterTradeImport" />
 
 <div class="card mb-3"><div class="card-body table-responsive">
     <div class="d-flex flex-wrap justify-content-between align-items-center">
@@ -191,83 +142,10 @@
 
     static StockTrade NewTrade() => new() { TradeDate = Today, Side = TradeSide.Buy, Currency = "CAD" };
 
-    // Importing a broker's export: the file is kept so the preview can be redone (e.g. with .TO switched off).
-    byte[]? _importData;
-    string _importFileName = "", _importAccount = "";
-    bool _yahooSymbols = true;
-    List<(ParsedTrade Trade, bool IsNew)>? _preview;
-    Dictionary<string, int> _skipped = [];
-    List<string> _importWarnings = [];
-    string? _importError, _importMessage;
-
-    static string? NullIfBlank(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
-
-    async Task OnTradeFile(InputFileChangeEventArgs e)
+    async Task AfterTradeImport()
     {
-        (_importError, _importMessage) = (null, null);
-        using var ms = new MemoryStream();
-        await e.File.OpenReadStream(maxAllowedSize: 20 * 1024 * 1024).CopyToAsync(ms);
-        (_importData, _importFileName) = (ms.ToArray(), e.File.Name);
-        await ParseImport();
-    }
-
-    async Task ParseImport()
-    {
-        if (_importData is null) return;
-        try
-        {
-            var file = TradeImport.Parse(_importData, _yahooSymbols);
-            await using var db = await DbFactory.CreateDbContextAsync();
-            var existing = await db.StockTrades.AsNoTracking().ToListAsync();
-            var fresh = TradeImport.NewOnly(file.Trades, existing);
-            // Mark each row new or already recorded (identical trades are counted, not matched by position).
-            var left = fresh.GroupBy(t => t).ToDictionary(g => g.Key, g => g.Count());
-            _preview = file.Trades.OrderByDescending(t => t.Date).Select(t =>
-            {
-                var isNew = left.GetValueOrDefault(t) > 0;
-                if (isNew) left[t]--;
-                return (t, isNew);
-            }).ToList();
-            _skipped = file.Skipped;
-            _importWarnings = OversoldWarnings(existing, fresh);
-            _importError = file.Trades.Count == 0 ? "No buys or sells found in that file." : null;
-        }
-        catch (FormatException ex) { (_preview, _importError) = (null, ex.Message); }
-    }
-
-    /// <summary>Symbols where, with these trades added, more shares are sold than were ever bought (older history is missing).</summary>
-    static List<string> OversoldWarnings(List<StockTrade> existing, List<ParsedTrade> fresh) =>
-        existing.Select(t => (t.TradeDate, t.Symbol, Shares: t.Side == TradeSide.Buy ? t.Quantity : -t.Quantity))
-            .Concat(fresh.Select(t => (TradeDate: t.Date, t.Symbol, Shares: t.Side == TradeSide.Buy ? t.Quantity : -t.Quantity)))
-            .GroupBy(x => x.Symbol)
-            .Where(g => g.OrderBy(x => x.TradeDate).ThenByDescending(x => x.Shares).Aggregate((Held: 0m, Low: 0m), (a, x) => (a.Held + x.Shares, Math.Min(a.Low, a.Held + x.Shares))).Low < -0.0001m)
-            .Select(g => $"{g.Key}: more shares sold than bought. Import older history too (or record the buy) so its cost and gains are right.")
-            .ToList();
-
-    async Task ImportTrades()
-    {
-        if (_preview is null) return;
-        var fresh = _preview.Where(x => x.IsNew).Select(x => x.Trade).ToList();
-        await using var db = await DbFactory.CreateDbContextAsync();
-        db.StockTrades.AddRange(fresh.Select(t => new StockTrade
-        {
-            TradeDate = t.Date, Symbol = t.Symbol, Side = t.Side, Quantity = t.Quantity, Price = t.Price, Fees = t.Fees, Currency = t.Currency,
-            Account = t.Account ?? NullIfBlank(_importAccount),
-            Notes = $"Imported from {_importFileName}" is var n && n.Length > 200 ? n[..200] : n,
-        }));
-        await db.SaveChangesAsync();
-        _importMessage = $"Imported {fresh.Count} trade{(fresh.Count == 1 ? "" : "s")} from {_importFileName}.";
-        ClearImport(keepMessage: true);
         await Load();
         await Refresh(all: false);
-    }
-
-    void ClearImport() => ClearImport(keepMessage: false);
-
-    void ClearImport(bool keepMessage)
-    {
-        (_importData, _preview, _importError, _skipped, _importWarnings) = (null, null, null, [], []);
-        if (!keepMessage) _importMessage = null;
     }
 
     protected override Task OnInitializedAsync() => Load();
