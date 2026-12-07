@@ -13,6 +13,7 @@ public class BudgetDb(DbContextOptions<BudgetDb> options) : DbContext(options)
     public DbSet<TransactionSplit> TransactionSplits => Set<TransactionSplit>();
     public DbSet<StockTrade> StockTrades => Set<StockTrade>();
     public DbSet<SymbolPrice> SymbolPrices => Set<SymbolPrice>();
+    public DbSet<SecurityAlias> SecurityAliases => Set<SecurityAlias>();
     public DbSet<Mortgage> Mortgages => Set<Mortgage>();
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<RecurringItem> RecurringItems => Set<RecurringItem>();

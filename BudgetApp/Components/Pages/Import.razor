@@ -10,14 +10,14 @@
         <li><span>Sign in to RBC Online Banking and open <b>Download Transactions</b> (under Account Services; menu names can vary).</span></li>
         <li><span>Choose <b>Comma Separated Values (.csv)</b> or a <b>Quicken / Money (.qfx / .ofx)</b> format, then the account(s) and date range.</span></li>
         <li><span>For a VISA card you can also use its <b>statements</b>: open the card's Statements in Online Banking and save each one as a PDF.</span></li>
-        <li><span>For stocks, export your <b>account activity</b> from RBC Direct Investing (or another broker) as CSV or Excel; its buys and sells go to Stocks.</span></li>
+        <li><span>For stocks, use RBC Direct Investing's <b>monthly statements</b> (PDF) or an <b>account activity</b> export (CSV / Excel); their buys and sells go to Stocks.</span></li>
         <li><span>Drop the downloaded files below, or click to pick them. You can add several at once.</span></li>
     </ol>
     <div class="import-grid">
         <label class="drop-zone @(_busy ? "busy" : "")">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></svg>
             <span class="title">@(_busy ? "Importing…" : "Drop statement files here, or click to choose")</span>
-            <span class="hint">CSV, QFX / OFX, VISA statement PDF, or stock activity (CSV / Excel)</span>
+            <span class="hint">CSV, QFX / OFX, VISA statement PDF, or RBC Direct Investing statement / activity</span>
             <InputFile OnChange="OnFiles" multiple accept=".csv,.ofx,.qfx,.pdf,.xlsx" disabled="@_busy" aria-label="Statement files" />
         </label>
         <div class="side">
@@ -32,9 +32,9 @@
     </p>
 </div></div>
 
-@foreach (var f in _tradeFiles)
+@if (_tradeFiles.Count > 0)
 {
-    <TradeImporter @key="f" Title="@($"Stock activity: {f.Name}")" InitialFile="f" ShowStocksLink="true" />
+    <TradeImporter Title="@(_tradeFiles.Count == 1 ? $"Stock activity: {_tradeFiles[0].Name}" : $"Stock activity: {_tradeFiles.Count} files")" InitialFiles="_tradeFiles" ShowStocksLink="true" />
 }
 
 @if (_result is { } r)

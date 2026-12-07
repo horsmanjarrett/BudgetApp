@@ -168,6 +168,16 @@ public class StockTrade
     [MaxLength(200)] public string? Notes { get; set; }
 }
 
+/// <summary>
+/// The symbol for a security a broker's statement names only in words (e.g. "ROYAL BANK OF CANADA COMMON" → RY.TO),
+/// remembered so the next statement imports without asking.
+/// </summary>
+public class SecurityAlias
+{
+    [Key, MaxLength(100)] public string Name { get; set; } = "";
+    [MaxLength(20)] public string Symbol { get; set; } = "";
+}
+
 public class SymbolPrice
 {
     [Key, MaxLength(20)] public string Symbol { get; set; } = "";

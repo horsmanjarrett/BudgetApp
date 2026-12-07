@@ -22,6 +22,7 @@ public static class TradeImport
 
     public static TradeFile Parse(byte[] data, bool yahooSymbols = true)
     {
+        if (VisaStatementParser.IsPdf(data)) return BrokerStatementParser.Parse(data);
         var rows = IsXlsx(data) ? XlsxRows(data) : StatementParser.CsvRows(Encoding.UTF8.GetString(data).TrimStart('﻿'));
         return Parse(rows, yahooSymbols);
     }
@@ -33,9 +34,10 @@ public static class TradeImport
     public static bool LooksLikeTrades(string fileName, byte[] data)
     {
         var ext = Path.GetExtension(fileName).ToLowerInvariant();
-        if (ext is not (".csv" or ".xlsx")) return false;
+        if (ext is not (".csv" or ".xlsx" or ".pdf")) return false;
         try
         {
+            if (VisaStatementParser.IsPdf(data)) return BrokerStatementParser.LooksLike(VisaStatementParser.Lines(data));
             var rows = IsXlsx(data) ? XlsxRows(data) : StatementParser.CsvRows(Encoding.UTF8.GetString(data).TrimStart('﻿'));
             return rows.Take(40).Any(r => Columns.Find(r) is { Date: >= 0, Symbol: >= 0, Quantity: >= 0, Actions.Length: > 0 });
         }
@@ -104,7 +106,7 @@ public static class TradeImport
     /// The commission hidden in a trade's total ("Value"): a buy costs shares × price plus commission, a sell brings in shares × price
     /// less commission. Anything that doesn't look like a commission (e.g. a total converted to another currency) counts as none.
     /// </summary>
-    static decimal FeesFromValue(TradeSide side, decimal quantity, decimal price, decimal value)
+    public static decimal FeesFromValue(TradeSide side, decimal quantity, decimal price, decimal value)
     {
         var shares = quantity * price;
         var fees = Math.Round(side == TradeSide.Buy ? Math.Abs(value) - shares : shares - Math.Abs(value), 2);

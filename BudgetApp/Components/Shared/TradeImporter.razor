@@ -1,17 +1,21 @@
 @inject IDbContextFactory<BudgetDb> DbFactory
-@* Imports buys and sells from a broker's activity export (CSV or Excel): previews them, skips ones already recorded, then saves. *@
+@* Imports buys and sells from broker files (activity exports as CSV / Excel, or RBC Direct Investing statement PDFs): previews them,
+   asks for the symbol of any security a statement only names, skips trades already recorded, then saves. *@
 
 <div class="card mb-3"><div class="card-body">
     <h2 class="h5">@Title</h2>
-    <p class="small text-muted mb-2 @(InitialFile is null ? "" : "d-none")">
-        In your broker's website, export the account's <b>activity</b> or <b>transaction history</b> as CSV or Excel
-        (RBC Direct Investing, Questrade, Wealthsimple and most others work), then pick the file. Only buys and sells are
-        imported (dividend reinvestments count as buys); you'll see everything before it's saved, and trades already here are skipped.
-    </p>
+    @if (InitialFiles is null)
+    {
+        <p class="small text-muted mb-2">
+            Pick your broker's <b>activity export</b> (CSV or Excel from RBC Direct Investing, Questrade, Wealthsimple and most others) or
+            RBC Direct Investing <b>monthly statements</b> (PDF; trades come from their Account Activity). You can pick several at once.
+            Only buys and sells are imported; you'll see everything before it's saved, and trades already here are skipped.
+        </p>
+    }
     <div class="filters mb-0">
-        @if (InitialFile is null)
+        @if (InitialFiles is null)
         {
-            <div><label class="form-label">Broker file</label><InputFile OnChange="OnTradeFile" accept=".csv,.xlsx" class="form-control" /></div>
+            <div><label class="form-label">Broker files</label><InputFile OnChange="OnTradeFiles" multiple accept=".csv,.xlsx,.pdf" class="form-control" /></div>
         }
         <div><label class="form-label">Account, if the file doesn't say</label><input class="form-control" style="width:13rem" placeholder="TFSA, RRSP…" @bind="_importAccount" /></div>
         <label class="form-check align-self-end mb-0 d-flex align-items-center gap-2" style="height:2.5rem" title="Yahoo needs .TO on Toronto symbols to find prices (RY becomes RY.TO)">
@@ -26,8 +30,29 @@
     @if (_preview is { } pv)
     {
         var fresh = pv.Count(x => x.IsNew);
+        var unnamed = pv.Count(x => x.Trade.Symbol.Length == 0);
+        @if (_names.Count > 0)
+        {
+            <div class="edit-panel mt-3 mb-2">
+                <h3>What's the symbol?</h3>
+                <p class="small text-muted mb-2">
+                    Statements name each security instead of giving its symbol. Type the symbol once (e.g. <b>HNU</b> or <b>RY</b>, as on your broker's
+                    website) and it's remembered for later statements. Trades without a symbol aren't imported.
+                </p>
+                <div class="symbol-map">
+                    @foreach (var name in _names)
+                    {
+                        <label class="symbol-map-row">
+                            <span>@name</span>
+                            <input class="form-control form-control-sm" placeholder="Symbol" value="@_symbolFor.GetValueOrDefault(name)"
+                                   @onchange="e => SetSymbol(name, e.Value as string)" />
+                        </label>
+                    }
+                </div>
+            </div>
+        }
         <p class="mt-3 mb-2">
-            <b>@_importFileName</b>: <b>@fresh new trade@(fresh == 1 ? "" : "s")</b>@(pv.Count > fresh ? $", {pv.Count - fresh} already recorded" : "")@(_skipped.Count > 0 ? $"; skipped {string.Join(", ", _skipped.OrderByDescending(k => k.Value).Select(k => $"{k.Key} ×{k.Value}"))}" : "").
+            <b>@_importFileName</b>: <b>@fresh new trade@(fresh == 1 ? "" : "s")</b>@(pv.Count - fresh - unnamed > 0 ? $", {pv.Count - fresh - unnamed} already recorded" : "")@(unnamed > 0 ? $", {unnamed} waiting for a symbol" : "")@(_skipped.Count > 0 ? $"; skipped {string.Join(", ", _skipped.OrderByDescending(k => k.Value).Select(k => $"{k.Key} ×{k.Value}"))}" : "").
         </p>
         @foreach (var w in _importWarnings) { <div class="small text-warning-emphasis mb-1">@w</div> }
         <Paged Items="pv" Context="shown">
@@ -38,14 +63,14 @@
             {
                 <tr class="@(isNew ? "" : "text-muted")">
                     <td class="text-nowrap">@t.Date.ToString("yyyy-MM-dd")</td>
-                    <td><b>@t.Symbol</b><div class="small text-muted">@t.Description</div></td>
+                    <td><b>@(t.Symbol.Length > 0 ? t.Symbol : "?")</b><div class="small text-muted">@t.Description</div></td>
                     <td><span class="badge @(t.Side == TradeSide.Buy ? "text-bg-primary" : "text-bg-secondary")">@t.Side</span></td>
                     <td class="text-end num">@t.Quantity.ToString("0.####")</td>
                     <td class="text-end num">@Fmt.Money(t.Price)</td>
                     <td class="text-end num">@Fmt.Money(t.Fees)</td>
                     <td class="text-end num">@Fmt.Money(t.Quantity * t.Price + (t.Side == TradeSide.Buy ? t.Fees : -t.Fees)) <span class="small text-muted">@t.Currency</span></td>
                     <td class="small">@(t.Account ?? NullIfBlank(_importAccount) ?? "—")</td>
-                    <td class="small">@(isNew ? "New" : "Already recorded")</td>
+                    <td class="small">@(t.Symbol.Length == 0 ? "Needs a symbol" : isNew ? "New" : "Already recorded")</td>
                 </tr>
             }
             </tbody>
@@ -60,67 +85,103 @@
 
 @code {
     [Parameter] public string Title { get; set; } = "Import trades from your broker";
-    /// <summary>A file already picked elsewhere (e.g. dropped on the Import page); hides the file picker.</summary>
-    [Parameter] public (string Name, byte[] Data)? InitialFile { get; set; }
+    /// <summary>Files already picked elsewhere (e.g. dropped on the Import page); hides the file picker.</summary>
+    [Parameter] public List<(string Name, byte[] Data)>? InitialFiles { get; set; }
     /// <summary>Shows a link to the Stocks page once trades are saved.</summary>
     [Parameter] public bool ShowStocksLink { get; set; }
     [Parameter] public EventCallback OnImported { get; set; }
 
-    (string Name, byte[] Data)? _shown;
+    List<(string Name, byte[] Data)>? _shown;
 
     protected override async Task OnParametersSetAsync()
     {
-        if (InitialFile is { } f && !ReferenceEquals(_shown?.Data, f.Data))
+        if (InitialFiles is { Count: > 0 } f && !ReferenceEquals(_shown, f))
         {
             _shown = f;
             (_importError, _importMessage) = (null, null);
-            (_importData, _importFileName) = (f.Data, f.Name);
+            _files = f;
             await ParseImport();
         }
     }
 
-    // Importing a broker's export: the file is kept so the preview can be redone (e.g. with .TO switched off).
-    byte[]? _importData;
-    string _importFileName = "", _importAccount = "";
+    // The files are kept so the preview can be redone (e.g. with .TO switched off, or once a symbol is typed).
+    List<(string Name, byte[] Data)> _files = [];
+    string _importFileName => _files.Count == 1 ? _files[0].Name : $"{_files.Count} files";
+    string _importAccount = "";
     bool _yahooSymbols = true;
     List<(ParsedTrade Trade, bool IsNew)>? _preview;
     Dictionary<string, int> _skipped = [];
     List<string> _importWarnings = [];
     string? _importError, _importMessage;
+    /// <summary>Security names (from statements) that need a symbol, and the symbol typed or remembered for each.</summary>
+    List<string> _names = [];
+    readonly Dictionary<string, string> _symbolFor = new(StringComparer.OrdinalIgnoreCase);
 
     static string? NullIfBlank(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
-    async Task OnTradeFile(InputFileChangeEventArgs e)
+    async Task OnTradeFiles(InputFileChangeEventArgs e)
     {
         (_importError, _importMessage) = (null, null);
-        using var ms = new MemoryStream();
-        await e.File.OpenReadStream(maxAllowedSize: 20 * 1024 * 1024).CopyToAsync(ms);
-        (_importData, _importFileName) = (ms.ToArray(), e.File.Name);
+        var files = new List<(string, byte[])>();
+        foreach (var f in e.GetMultipleFiles(50))
+        {
+            using var ms = new MemoryStream();
+            await f.OpenReadStream(maxAllowedSize: 20 * 1024 * 1024).CopyToAsync(ms);
+            files.Add((f.Name, ms.ToArray()));
+        }
+        _files = files;
+        await ParseImport();
+    }
+
+    async Task SetSymbol(string name, string? symbol)
+    {
+        if (string.IsNullOrWhiteSpace(symbol)) _symbolFor.Remove(name);
+        else _symbolFor[name] = symbol.Trim().ToUpperInvariant();
         await ParseImport();
     }
 
     async Task ParseImport()
     {
-        if (_importData is null) return;
-        try
+        if (_files.Count == 0) return;
+        var trades = new List<ParsedTrade>();
+        var skipped = new Dictionary<string, int>();
+        var errors = new List<string>();
+        foreach (var (name, data) in _files)
         {
-            var file = TradeImport.Parse(_importData, _yahooSymbols);
-            await using var db = await DbFactory.CreateDbContextAsync();
-            var existing = await db.StockTrades.AsNoTracking().ToListAsync();
-            var fresh = TradeImport.NewOnly(file.Trades, existing);
-            // Mark each row new or already recorded (identical trades are counted, not matched by position).
-            var left = fresh.GroupBy(t => t).ToDictionary(g => g.Key, g => g.Count());
-            _preview = file.Trades.OrderByDescending(t => t.Date).Select(t =>
+            try
             {
-                var isNew = left.GetValueOrDefault(t) > 0;
-                if (isNew) left[t]--;
-                return (t, isNew);
-            }).ToList();
-            _skipped = file.Skipped;
-            _importWarnings = OversoldWarnings(existing, fresh);
-            _importError = file.Trades.Count == 0 ? "No buys or sells found in that file." : null;
+                var file = TradeImport.Parse(data, _yahooSymbols);
+                trades.AddRange(file.Trades);
+                foreach (var (k, n) in file.Skipped) skipped[k] = skipped.GetValueOrDefault(k) + n;
+            }
+            catch (FormatException ex) { errors.Add(_files.Count == 1 ? ex.Message : $"{name}: {ex.Message}"); }
         }
-        catch (FormatException ex) { (_preview, _importError) = (null, ex.Message); }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        // Statement trades come with the security's name only: use the symbol typed here or remembered from before.
+        _names = trades.Where(t => t.Symbol.Length == 0).Select(t => t.Description).Distinct(StringComparer.OrdinalIgnoreCase).Order().ToList();
+        if (_names.Count > 0)
+        {
+            var remembered = await db.SecurityAliases.AsNoTracking().Where(a => _names.Contains(a.Name)).ToListAsync();
+            foreach (var a in remembered) _symbolFor.TryAdd(a.Name, a.Symbol);
+            trades = trades.Select(t => t.Symbol.Length == 0 && _symbolFor.GetValueOrDefault(t.Description) is { Length: > 0 } s
+                ? t with { Symbol = _yahooSymbols ? TradeImport.YahooSymbol(s, t.Currency) : s } : t).ToList();
+        }
+
+        var existing = await db.StockTrades.AsNoTracking().ToListAsync();
+        var fresh = TradeImport.NewOnly(trades.Where(t => t.Symbol.Length > 0), existing);
+        // Mark each row new or already recorded (identical trades are counted, not matched by position).
+        var left = fresh.GroupBy(t => t).ToDictionary(g => g.Key, g => g.Count());
+        _preview = trades.OrderByDescending(t => t.Date).Select(t =>
+        {
+            var isNew = left.GetValueOrDefault(t) > 0;
+            if (isNew) left[t]--;
+            return (t, isNew);
+        }).ToList();
+        _skipped = skipped;
+        _importWarnings = OversoldWarnings(existing, fresh);
+        _importError = errors.Count > 0 ? string.Join(" ", errors) : trades.Count == 0 ? "No buys or sells found." : null;
+        if (trades.Count == 0) _preview = null;
     }
 
     /// <summary>Symbols where, with these trades added, more shares are sold than were ever bought (older history is missing).</summary>
@@ -128,6 +189,7 @@
         existing.Select(t => (t.TradeDate, t.Symbol, Shares: t.Side == TradeSide.Buy ? t.Quantity : -t.Quantity))
             .Concat(fresh.Select(t => (TradeDate: t.Date, t.Symbol, Shares: t.Side == TradeSide.Buy ? t.Quantity : -t.Quantity)))
             .GroupBy(x => x.Symbol)
+            .Where(g => fresh.Any(t => t.Symbol == g.Key)) // only what this import touches
             .Where(g => g.OrderBy(x => x.TradeDate).ThenByDescending(x => x.Shares).Aggregate((Held: 0m, Low: 0m), (a, x) => (a.Held + x.Shares, Math.Min(a.Low, a.Held + x.Shares))).Low < -0.0001m)
             .Select(g => $"{g.Key}: more shares sold than bought. Import older history too (or record the buy) so its cost and gains are right.")
             .ToList();
@@ -141,8 +203,16 @@
         {
             TradeDate = t.Date, Symbol = t.Symbol, Side = t.Side, Quantity = t.Quantity, Price = t.Price, Fees = t.Fees, Currency = t.Currency,
             Account = t.Account ?? NullIfBlank(_importAccount),
-            Notes = $"Imported from {_importFileName}" is var n && n.Length > 200 ? n[..200] : n,
+            Notes = (_names.Contains(t.Description) ? $"{t.Description} · imported from {_importFileName}" : $"Imported from {_importFileName}") is var n && n.Length > 200 ? n[..200] : n,
         }));
+        // Remember the symbols typed for statement names, for the next statement.
+        var aliases = await db.SecurityAliases.ToDictionaryAsync(a => a.Name, StringComparer.OrdinalIgnoreCase);
+        foreach (var name in _names)
+        {
+            if (_symbolFor.GetValueOrDefault(name) is not { Length: > 0 } symbol) continue;
+            if (aliases.TryGetValue(name, out var a)) a.Symbol = symbol;
+            else db.SecurityAliases.Add(new SecurityAlias { Name = name, Symbol = symbol.Length > 20 ? symbol[..20] : symbol });
+        }
         await db.SaveChangesAsync();
         _importMessage = $"Imported {fresh.Count} trade{(fresh.Count == 1 ? "" : "s")} from {_importFileName}.";
         ClearImport(keepMessage: true);
@@ -153,7 +223,7 @@
 
     void ClearImport(bool keepMessage)
     {
-        (_importData, _preview, _importError, _skipped, _importWarnings) = (null, null, null, [], []);
+        (_files, _preview, _importError, _skipped, _importWarnings, _names) = ([], null, null, [], [], []);
         if (!keepMessage) _importMessage = null;
     }
 }

@@ -61,4 +61,19 @@ public class PortfolioTests
         Assert.Null(recent.PerYear);
         Assert.Equal(110m, recent.Total);   // 1 share at $100 plus $10 fee
     }
+
+    [Fact]
+    public void Each_trade_counts_its_fees_in_its_cost_and_gain()
+    {
+        StockTrade[] trades = [Trade(TradeSide.Buy, D(2025, 1, 10), 10, 100), Trade(TradeSide.Buy, D(2025, 6, 10), 10, 120), Trade(TradeSide.Sell, D(2026, 2, 1), 5, 150)];
+
+        var lines = Assert.Single(Portfolio.Positions(trades, Price(130), D(2026, 10, 29))).Trades;
+
+        // Buy 10 at $100 + $10 fee: $101 a share; worth $1,300 now, so $290 up on the $1,010 it cost.
+        Assert.Equal((101m, 1010m, 1300m, 290m), (lines[0].PerShare, lines[0].Total, lines[0].Value, lines[0].Gain));
+        Assert.NotNull(lines[0].PerYear);
+        // Sell 5 at $150 less $10: $148 a share; the 5 shares sold cost the $111 average (fees included), so $185 gained.
+        Assert.Equal((148m, 740m, 185m), (lines[2].PerShare, lines[2].Total, lines[2].Gain));
+        Assert.Null(lines[2].Value);
+    }
 }

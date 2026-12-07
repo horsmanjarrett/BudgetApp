@@ -75,10 +75,23 @@ public class PriceService(HttpClient http, IDbContextFactory<BudgetDb> factory, 
 
     public async Task<RefreshResult> RefreshAsync(IEnumerable<string> symbols, CancellationToken ct = default)
     {
+        await using var db = await factory.CreateDbContextAsync(ct);
+        return await RefreshAsync(db, symbols, ct);
+    }
+
+    /// <summary>Fetches the latest price of every symbol you hold, into the given database (used at startup for both databases).</summary>
+    public async Task<RefreshResult> RefreshHeldAsync(BudgetDb db, CancellationToken ct = default)
+    {
+        var symbols = (await db.StockTrades.AsNoTracking().ToListAsync(ct))
+            .GroupBy(t => t.Symbol).Where(g => g.Sum(t => t.Side == TradeSide.Buy ? t.Quantity : -t.Quantity) > 0.000001m).Select(g => g.Key).ToList();
+        return symbols.Count == 0 ? new RefreshResult(0, []) : await RefreshAsync(db, symbols, ct);
+    }
+
+    public async Task<RefreshResult> RefreshAsync(BudgetDb db, IEnumerable<string> symbols, CancellationToken ct = default)
+    {
         var list = symbols.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var quotes = await Task.WhenAll(list.Select(s => FetchAsync(s, ct)));
 
-        await using var db = await factory.CreateDbContextAsync(ct);
         var existing = await db.SymbolPrices.Where(p => list.Contains(p.Symbol)).ToDictionaryAsync(p => p.Symbol, ct);
         var failed = new List<string>();
         for (int i = 0; i < list.Count; i++)

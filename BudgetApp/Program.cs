@@ -93,6 +93,22 @@ foreach (var factory in new[] { dbs.Real, dbs.Demo })
 await using (var demo = await dbs.Demo.CreateDbContextAsync())
     if (!await demo.Transactions.AnyAsync()) await DemoData.ResetAsync(demo);
 
+// Fetch the latest stock prices once the app is up, in the background so an offline start isn't held up.
+app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(async () =>
+{
+    using var scope = app.Services.CreateScope();
+    var prices = scope.ServiceProvider.GetRequiredService<PriceService>();
+    foreach (var factory in new[] { dbs.Real, dbs.Demo })
+    {
+        try
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            await prices.RefreshHeldAsync(db);
+        }
+        catch (Exception ex) { app.Logger.LogWarning(ex, "Couldn't fetch stock prices at startup"); }
+    }
+}));
+
 // No https redirect or HSTS: this PC uses http://localhost (which never leaves the PC) and phones get https directly.
 if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error", createScopeForErrors: true);

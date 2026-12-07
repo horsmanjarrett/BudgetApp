@@ -610,6 +610,24 @@ namespace BudgetApp.Migrations
                     b.ToTable("SavingsGoals");
                 });
 
+            modelBuilder.Entity("BudgetApp.Data.SecurityAlias", b =>
+                {
+                    b.Property<string>("Name")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT")
+                        .UseCollation("NOCASE");
+
+                    b.Property<string>("Symbol")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT")
+                        .UseCollation("NOCASE");
+
+                    b.HasKey("Name");
+
+                    b.ToTable("SecurityAliases");
+                });
+
             modelBuilder.Entity("BudgetApp.Data.Setting", b =>
                 {
                     b.Property<string>("Key")

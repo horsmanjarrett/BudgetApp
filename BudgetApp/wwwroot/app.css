@@ -759,3 +759,30 @@ main { min-width: 0; }
 .form-control::-webkit-datetime-edit-fields-wrapper,
 .form-control::-webkit-datetime-edit-month-field, .form-control::-webkit-datetime-edit-day-field,
 .form-control::-webkit-datetime-edit-year-field, .form-control::-webkit-datetime-edit-text { padding-top: 0; padding-bottom: 0; margin: 0; line-height: 1.5; }
+
+/* ---- Stocks: one table, each company's trades with a total row ---- */
+.holdings { font-size: .875rem; }
+.holdings th { white-space: nowrap; vertical-align: bottom; }
+.holdings td { white-space: nowrap; padding-top: .4rem; padding-bottom: .4rem; }
+.holdings tbody + tbody { border-top: 0; }
+.holdings .co-head > td { background: var(--surface-2); border-top: 1px solid var(--line-strong); padding-top: .55rem; padding-bottom: .55rem; font-size: .9rem; }
+.holdings .co-head b { font-size: 1rem; color: var(--rbc-navy); margin-right: .35rem; }
+.holdings .co-head .co-price { font-weight: 700; margin-left: .75rem; font-variant-numeric: tabular-nums; }
+.holdings .trade-row > td:first-child { padding-left: 1.1rem; }
+.holdings .trade-row .badge { width: 2.6rem; font-size: .68rem; margin-right: .35rem; }
+.holdings .trade-row .note { color: var(--muted); cursor: help; margin-left: .2rem; }
+.holdings .co-total > td { font-weight: 700; background: var(--tint); border-bottom: 1px solid var(--line-strong); }
+.holdings .co-total > td:first-child { padding-left: 1.1rem; color: var(--ink-2); }
+.holdings .co-total .small { font-weight: 600; }
+.stat .value small { font-size: .75rem; font-weight: 600; }
+:root[data-bs-theme=dark] .holdings .co-head b { color: var(--ink); }
+.holdings .trade-row .acct { color: var(--muted); font-size: .78rem; margin-left: .5rem; }
+.holdings > :not(caption) > * > * { padding-left: .45rem; padding-right: .45rem; }
+
+/* Small boxes really are small: the one-height rule above outranked .form-control-sm, so small text boxes stayed full height
+   while small dropdowns and date boxes shrank. */
+.form-control.form-control-sm:not(textarea):not([type=color]):not([type=range]) { height: 2.125rem; max-height: 2.125rem; padding-top: .25rem; padding-bottom: .25rem; }
+
+/* Trade import: a symbol for each security a statement names only in words. */
+.symbol-map { display: grid; gap: .4rem; }
+.symbol-map-row { display: grid; grid-template-columns: minmax(0, 1fr) 8rem; gap: .75rem; align-items: center; margin: 0; font-size: .85rem; font-weight: 600; color: var(--ink-2); }
